@@ -1,19 +1,4 @@
-rm(list=ls())
-library(shiny)
-library(shinydashboard)
-library(shinyBS)
-library(shinyalert)
-library(plotly)
-library(shinyjs)
-library(shinyMatrix)
-library(shinyWidgets)
-
-loadingHelper <- function() {
-  conditionalPanel("$('html').hasClass('shiny-busy')",
-    id = "waitIndicator", "Running...please wait",
-    HTML("<br><img src = 'ajax_loader.gif' alt='loading' >"))
-  
-}
+# Libraries are loaded in global.R
 
 shinyUI(dashboardPage(skin = 'blue',
   dashboardHeader(title="Power & Sample Size for Longitudinal Studies",
@@ -37,10 +22,6 @@ shinyUI(dashboardPage(skin = 'blue',
     )
   ),
   dashboardBody(
-    tags$style(type="text/css",
-      ".shiny-output-error { visibility: hidden; }",
-      ".shiny-output-error:before { visibility: hidden; }"
-    ),
     # lmm ----
     tabItems(
       tabItem(tabName = "lmmpower",
@@ -49,12 +30,11 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Inputs', solidHeader = T,width = 12,
             fluidRow(column(3,
               selectInput(inputId = "analysisType",label = "Analysis type", choices = list("Sample size", "Power"),
-                selected = "sample size")),
+                selected = "Sample size")),
               column(3, 
-                #numericInput(inputId="sampleSize", label = "Sample size (n)", value = 100, min=30)),
-                sliderInput(inputId="sampleSize", label = "Sample size (n)", min=0, max=5000, value = c(100,1000))),
+                sliderInput(inputId="sampleSize", label = "Total sample size (N)", min=10, max=5000, value = c(100,1000))),
               column(3,
-                sliderInput("power",label="Power (%)", min=0, max=100, step = 1, value = c(50,95))),
+                sliderInput("power",label="Power (%)", min=1, max=99, step = 1, value = c(50,95))),
               column(3,
                 numericInput(inputId = "startTime",label="Start time (years)", value = 0, min = 0))
             ),
@@ -64,7 +44,7 @@ shinyUI(dashboardPage(skin = 'blue',
               column(3, 
                 numericInput(inputId = "timeStep",label="Time step (years)",value = 0.5, min=0)),
               column(3,
-                sliderInput("alpha",label="Type I error (sig.level)", min=0, max=1, step = 0.01, value = 0.05)),
+                sliderInput("alpha",label="Type I error (sig.level)", min=0.001, max=0.2, step = 0.001, value = 0.05)),
               column(3,
                 radioButtons("alternative", label="Type of test", choices = list("two.sided","one.sided"), selected = "two.sided"))
             ),
@@ -78,12 +58,12 @@ shinyUI(dashboardPage(skin = 'blue',
               column(3,
                 numericInput("beta",
                   label="Pilot estimate of the placebo change (beta)", 
-                  value=0.5, min = 0, step = 0.5)),
+                  value=0.5, step = 0.5)),
               column(3,
-                sliderInput(inputId="pct.change",label="Percent change in the pilot estimate of the parameter of interest (pct.change)",
-                  min=0, max = 1, step = 0.01, value = 0.30)),
+                sliderInput(inputId="pct.change",label="Effect size (% of placebo change, pct.change)",
+                  min=1, max = 100, step = 1, value = 30)),
               column(3,
-                numericInput("delta","Target treatment effect size (delta)",min = 0, step = 0.01, value = 1.5)),
+                numericInput("delta","Target treatment effect size (delta)", step = 0.01, value = 1.5))
             ),
             fluidRow(
               column(3,
@@ -91,7 +71,7 @@ shinyUI(dashboardPage(skin = 'blue',
               column(3,
                 numericInput("sig2.s","Pilot estimate of variance of random slope (sig2.s)", value=22,min = 0, step = 0.01)),
               column(3,
-                numericInput("cov.s.i","Pilot estimate of covariance of random slope and intercept(cov.s.i)", value=29,min = 0, step = 0.01)),
+                numericInput("cov.s.i","Pilot estimate of covariance of random slope and intercept (cov.s.i)", value=29, step = 0.01)),
               column(3,
                 numericInput("sig2.e","Pilot estimate of residual variance (sig2.e)", value=10,min = 0, step = 0.01))
               
@@ -101,7 +81,7 @@ shinyUI(dashboardPage(skin = 'blue',
                 radioButtons(inputId="method", label = "Method", 
                   choiceNames = c("Liu and Liang (1997)", "Diggle et al (2002)", "Edland (2009)"),
                   choiceValues = c("liuliang","diggle","edland"), selected = "diggle")),
-              column(4, sliderInput("edlandAllocation", "Allocation ratio (lambda)", min = 0, max = 5, value = 1))
+              column(4, sliderInput("edlandAllocation", "Allocation ratio (lambda = n1/n2)", min = 0.25, max = 4, step = 0.25, value = 1))
             )
           )),
         ## Power analysis results ----
@@ -110,7 +90,7 @@ shinyUI(dashboardPage(skin = 'blue',
             fluidRow(
               column(6, plotlyOutput("diggleSS")),
               column(6, textOutput("describeMethod"), br(),
-              tableOutput("summarySelection")),
+              tableOutput("summarySelection"))
             )    
           ))
       ),
@@ -121,32 +101,30 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Inputs', solidHeader = T,width = 12,
             fluidRow(column(3,
               selectInput(inputId = "analysisTypeMMRM",label = "Analysis type", choices = list("Sample size", "Power"),
-                selected = "sample size")),
+                selected = "Sample size")),
               column(3, 
-                #numericInput(inputId="sampleSize", label = "Sample size (n)", value = 100, min=30)),
-                sliderInput(inputId="sampleSizeMMRM", label = "Total sample size (N)", min=0, max=2000, value = c(50,100))),
+                sliderInput(inputId="sampleSizeMMRM", label = "Total sample size (N)", min=10, max=2000, value = c(50,500))),
               column(3,
-                sliderInput(inputId = "powerMMRM",label="Power (%)", min=0, max=100, step = 1, value = c(50,95))),
+                sliderInput(inputId = "powerMMRM",label="Power (%)", min=1, max=99, step = 1, value = c(50,95))),
               column(3,
-                sliderInput(inputId = "timePoints",label="Number of time pionts", min = 1, max = 50, value = 4))
+                sliderInput(inputId = "timePoints",label="Number of post-baseline visits", min = 1, max = 20, value = 4))
             ),
             fluidRow(
               column(3,
-                numericInput(inputId ="sigmaaMMRM",label="Standard deviation of observation of interest in group a (sigmaa)", value=1,min = 0, step = 0.01)),
+                numericInput(inputId ="sigmaaMMRM",label="Standard deviation at last visit, group a (sigmaa)", value=1,min = 0, step = 0.01)),
               column(3,
-                numericInput(inputId ="sigmabMMRM","Standard deviation of observation of interest in group b. (sigmab)", value=1,min = 0, step = 0.01)),
+                numericInput(inputId ="sigmabMMRM","Standard deviation at last visit, group b (sigmab)", value=1,min = 0, step = 0.01)),
               column(3,
-                sliderInput(inputId ="alphaMMRM",label="Type I error (sig.level)", min=0, max=1, step = 0.01, value = 0.05)),
+                sliderInput(inputId ="alphaMMRM",label="Type I error (sig.level)", min=0.001, max=0.2, step = 0.001, value = 0.05)),
               column(3,
                 radioButtons(inputId ="alternativeMMRM", label="Type of test", choices = list("two.sided","one.sided"), selected = "two.sided"))
             ),
             fluidRow(
               column(3,
-                radioButtons(inputId="matrixMMRM", label = "Select association structure", 
+                radioButtons(inputId="matrixMMRM", label = "Correlation structure", 
                   choices = list("exchangeable","general","ar1"), selected = "exchangeable")),
-              #column(3,actionButton("updateMMRM","Update/Enter correlation structure"), icon = icon("refresh")),
               column(3,
-                numericInput("rhoMMRM",label="Exchangeable correlation (rho)", value=0.25,min = 0, step = 0.05)),
+                numericInput("rhoMMRM",label="Correlation (rho; exchangeable or AR1)", value=0.25, min = 0, max = 0.99, step = 0.05)),
               column(3,
                 radioButtons(inputId="estimateMMRM", 
                   label = "Effect size scale", 
@@ -154,27 +132,24 @@ shinyUI(dashboardPage(skin = 'blue',
                   choiceValues = c("delta","percent change"), 
                   selected = "delta")),
               column(3,
-                numericInput("betaMMRM", label="Estimate of the placebo change (beta)", value=0.5,min = 0, step = 0.5))
+                numericInput("betaMMRM", label="Estimate of the placebo change (beta)", value=0.5, step = 0.5))
             ),
             fluidRow(
               column(4,
-                numericInput(inputId ="deltaMMRM","Effect size (delta)",min = 0, step = 0.01, value = 0.5)),
+                numericInput(inputId ="deltaMMRM","Effect size (delta)", step = 0.01, value = 0.5)),
               column(4,
-                numericInput(inputId ="lambdaMMRM","Allocation ratio (lambda)",min = 1, step = 0.5, value = 2)),
+                numericInput(inputId ="lambdaMMRM","Allocation ratio (lambda)",min = 0.25, step = 0.25, value = 1)),
               column(4,
-                sliderInput(inputId="pct.changeMMRM",label="Percent change in the pilot estimate of the parameter of interest (pct.change)",
-                  min=0, max = 1, step = 0.01, value = 0.30))
-              #,column(6,tags$div(id="lambdaMMRM"))
-              
+                sliderInput(inputId="pct.changeMMRM",label="Effect size (% of placebo change, pct.change)",
+                  min=1, max = 100, step = 1, value = 30))
             ),
             fluidRow(
-              column(2,tags$div(id="raMMRM")),
-              column(2,tags$div(id="rbMMRM")),
-              column(3,tags$div(id="RaMMRM")),
-              column(3,tags$div(id="RbMMRM"))
-              ,column(2,actionButton("updateMMRM","Update/Enter"),
-                p("Use this action button to update size of  correlation matrix"))
-            )
+              column(2, uiOutput("raMMRMui")),
+              column(2, uiOutput("rbMMRMui")),
+              column(4, uiOutput("RaMMRMui")),
+              column(4, uiOutput("RbMMRMui"))
+            ),
+            p("Matrices are prefilled from rho and the number of visits; editing those inputs resets them.")
           )),
         fluidRow(
           ## Power analysis results ----
@@ -193,21 +168,20 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Baseline selections', solidHeader = T,width = 12,
             fluidRow(
               column(12, multiInput("criteria", "Inc/Exc criteria", 
-                choiceNames = c("","Age","CSF Aβ42",
+                choiceNames = c("Age","CSF Aβ42",
                   "APOE4","CSF Tau","Diagnosis",
                   "CSF Tau/Aβ42", "AV45 (SUVR)", "Logical Memory", "MMSE", "CDRSB"),
-                choiceValues = c("", "AGE", "ABETA.bl",
+                choiceValues = c("AGE", "ABETA.bl",
                 "APOE4", "TAU.bl", "DX.bl",
                 "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                selected = c("", "AGE", "ABETA.bl",
+                selected = c("AGE", "ABETA.bl",
                   "APOE4", "TAU.bl", "DX.bl",
                   "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
                 options = list(
                   enable_search = T,
                   non_selected_header = "Choose to select:",
                   selected_header = "You have selected:"
-                )),
-                actionButton("submitCriteria","Submit selected criteria"))
+                )))
             )  
           )
         ),
@@ -215,8 +189,7 @@ shinyUI(dashboardPage(skin = 'blue',
         fluidRow(
           box(status = 'danger', title='Inclusion/Exclusion criteria', solidHeader = T,width = 12,
             fluidRow(
-              column(3, uiOutput("selectAge")), column(3, checkboxGroupInput('APOE4', HTML(paste0('APOE4 status (', 
-                tags$em("Do not deselect both"),")")), 
+              column(3, uiOutput("selectAge")), column(3, checkboxGroupInput('APOE4', "APOE4 status", 
                 choices = c("Positive", "Negative"), selected =c("Positive", "Negative"))),
               column(3, uiOutput("selectAV45")),
               column(3, uiOutput("selectDuration"))
@@ -233,9 +206,9 @@ shinyUI(dashboardPage(skin = 'blue',
           ## baseline summary ----
           box(status = 'success', title='Baseline summary', solidHeader = T,width = 12,
             fluidRow(
-              column(6, radioButtons(inputId = "summaryby", "Sumarize by", 
+              column(6, radioButtons(inputId = "summaryby", "Summarize by", 
                 choices = c("Gender"="PTGENDER","Education"="PTEDUCAT",
-                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"),selected =c("Gender"="PTGENDER"),
+                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"),selected = "PTGENDER",
                 inline = T))
             ),
             fluidRow(
@@ -248,7 +221,7 @@ shinyUI(dashboardPage(skin = 'blue',
               column(12,checkboxGroupInput('selectCovariates', 'Select covariate', 
                 choices = c("Age"="AGE","Gender"="PTGENDER","Education"="PTEDUCAT",
                   "Ethnicity"="PTETHCAT","Race"="PTRACCAT"), 
-                selected = c(""), inline = T))
+                selected = NULL, inline = T))
             )
           ),
           ## outcome options ----
@@ -256,7 +229,7 @@ shinyUI(dashboardPage(skin = 'blue',
             fluidRow(
               column(12, radioButtons("longout",label = "Longitudinal Outcomes", 
                 choices = c("FDG PET"="FDG","AV45 PET"="AV45","ADAS11"="ADAS11","ADAS13"="ADAS13","MMSE"="MMSE",
-                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = c("CDRSB"="CDRSB"), inline=T))
+                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = "CDRSB", inline=T))
               
             )
           ),
@@ -277,16 +250,16 @@ shinyUI(dashboardPage(skin = 'blue',
               column(3, radioButtons(inputId ="alternativeADNI", label="Type of test", 
                 choices = list("two.sided","one.sided"), selected = "two.sided", inline = T)),
               column(5,
-                sliderInput("powerADNI",label="Power (%)", min=0, max=100, step = 1, value = c(50,95)))
+                sliderInput("powerADNI",label="Power (%)", min=1, max=99, step = 1, value = c(50,95)))
             ),
             fluidRow(
               column(4,  sliderInput(inputId ="alphaADNI",label="Type I error (sig.level)",
-                min=0, max=1, step = 0.01, value = 0.05)),
+                min=0.001, max=0.2, step = 0.001, value = 0.05)),
               # column(3, radioButtons("directionChange",label = "Direction of change in slope",choices = c("Decrease","Increase"), 
               #                        selected = "Increase", inline = T)),
               column(4, sliderInput(inputId ="pchangeADNI",label="Effect size (% of estimated placebo slope)",
-                min=0, max=100, value = 75)),
-              column(4, sliderInput("edlandAllocationADNI", "Allocation ratio (lambda)", min = 0, max = 5, value = 1))
+                min=5, max=100, value = 75)),
+              column(4, sliderInput("edlandAllocationADNI", "Allocation ratio (lambda = n1/n2)", min = 0.25, max = 4, step = 0.25, value = 1))
             ),
             fluidRow(
               column(4,
@@ -316,21 +289,20 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Baseline selections', solidHeader = T,width = 12,
             fluidRow(
               column(12, multiInput("criteriaMMRM", "Inc/Exc criteria", 
-                choiceNames = c("","Age","CSF Aβ42",
+                choiceNames = c("Age","CSF Aβ42",
                   "APOE4","CSF Tau","Diagnosis",
                   "CSF Tau/Aβ42", "AV45 (SUVR)", "Logical Memory", "MMSE", "CDRSB"),
-                choiceValues = c("", "AGE", "ABETA.bl",
+                choiceValues = c("AGE", "ABETA.bl",
                   "APOE4", "TAU.bl", "DX.bl",
                   "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                selected = c("", "AGE", "ABETA.bl",
+                selected = c("AGE", "ABETA.bl",
                   "APOE4", "TAU.bl", "DX.bl",
                   "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
                 options = list(
                   enable_search = T,
                   non_selected_header = "Choose to select:",
                   selected_header = "You have selected:"
-                )),
-                actionButton("submitCriteriaMMRM","Submit selected criteria"))
+                )))
             )  
           )
         ),
@@ -338,13 +310,11 @@ shinyUI(dashboardPage(skin = 'blue',
           ## Inclusion/Exclusion criteria ----
           box(status = 'danger', title='Inclusion/Exclusion criteria', solidHeader = T,width = 12,
             fluidRow(
-              column(3, uiOutput("selectAgeMMRM")), column(3, checkboxGroupInput('APOE4MMRM', label = HTML(paste0('APOE4 status (', 
-                tags$em("Do not deselect both"),")")), 
+              column(3, uiOutput("selectAgeMMRM")), column(3, checkboxGroupInput('APOE4MMRM', label = "APOE4 status", 
                 choices = c("Positive", "Negative"), selected =c("Positive", "Negative"))),
               #             helpText("You should not deselect both")),
               column(3, uiOutput("selectAV45MMRM")),
-              column(3, uiOutput("selectDurationMMRM")),
-              
+              column(3, uiOutput("selectDurationMMRM"))
             ),
             fluidRow(
               column(4, uiOutput("selectAbetaMMRM")),column(4, uiOutput("selectTauMMRM")), column(4, uiOutput("selectRatioMMRM"))
@@ -359,10 +329,10 @@ shinyUI(dashboardPage(skin = 'blue',
           ## Baseline summary ----
           box(status = 'success', title='Baseline summary', solidHeader = T,width = 12,
             fluidRow(
-              column(6, radioButtons(inputId = "summarybyMMRM", "Sumarize by", 
+              column(6, radioButtons(inputId = "summarybyMMRM", "Summarize by", 
                 choices = c("Gender"="PTGENDER","Education"="PTEDUCAT",
                   "Ethnicity"="PTETHCAT","Race"="PTRACCAT"),
-                selected =c("Gender"="PTGENDER"),
+                selected = "PTGENDER",
                 inline = T))
             ),
             fluidRow(
@@ -379,7 +349,7 @@ shinyUI(dashboardPage(skin = 'blue',
               column(12,checkboxGroupInput('selectCovariatesMMRM', 'Select covariate', 
                 choices = c("Age"="AGE","Gender"="PTGENDER","Education"="PTEDUCAT",
                   "Ethnicity"="PTETHCAT","Race"="PTRACCAT"), 
-                selected = c(""), inline = T))
+                selected = NULL, inline = T))
             )
           ),
           ## Outcome Options ----
@@ -387,7 +357,7 @@ shinyUI(dashboardPage(skin = 'blue',
             fluidRow(
               column(12, radioButtons("longoutMMRM",label = "Longitudinal Outcomes", 
                 choices = c("FDG PET"="FDG","AV45 PET"="AV45","ADAS11"="ADAS11","ADAS13"="ADAS13","MMSE"="MMSE",
-                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = c("CDRSB"="CDRSB"), inline=T))
+                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = "CDRSB", inline=T))
               
             )
           ),
@@ -412,20 +382,20 @@ shinyUI(dashboardPage(skin = 'blue',
               column(3, radioButtons(inputId ="alternativeADNIMMRM", label="Type of test", 
                 choices = list("two.sided","one.sided"), selected = "two.sided", inline = T)),
               column(3,
-                sliderInput("powerADNIMMRM",label="Power (%)", min=0, max=100, step = 1, value = c(50,95))),
+                sliderInput("powerADNIMMRM",label="Power (%)", min=1, max=99, step = 1, value = c(50,95))),
               column(3,  sliderInput(inputId ="alphaADNIMMRM",label="Type I error (sig.level)",
-                min=0, max=1, step = 0.01, value = 0.05))
+                min=0.001, max=0.2, step = 0.001, value = 0.05))
             ),
             fluidRow(
               # column(3, radioButtons("directionChangeMMRM",label = "Direction of change in slope",choices = c("Decrease","Increase"), 
               #                        selected = "Increase", inline = T)),
               column(3, sliderInput(inputId ="pchangeADNIMMRM",label="Effect size (% of estimated placebo change)",
-                min=0, max=100, value = 75)),
-              column(3, sliderInput("edlandAllocationADNIMMRM", "Allocation ratio (lambda)", min = 0, max = 5, value = 1)),
-              column(3, sliderInput(inputId ="percRetentionA",label="Percent retention in pilot group a (ra)",
-                min=0, max=100, value = 80)),
-              column(3, sliderInput(inputId ="percRetentionB",label="Percent retention in group b (rb)",
-                min=0, max=100, value = 80))
+                min=5, max=100, value = 75)),
+              column(3, sliderInput("allocationADNIMMRM", "Allocation ratio (lambda)", min = 0.25, max = 4, step = 0.25, value = 1)),
+              column(3, sliderInput(inputId ="percRetentionA",label="Percent retention at last visit, group a",
+                min=10, max=100, value = 80)),
+              column(3, sliderInput(inputId ="percRetentionB",label="Percent retention at last visit, group b",
+                min=10, max=100, value = 80))
             )
           ),
           ## Power analysis results ----
