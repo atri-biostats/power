@@ -203,32 +203,29 @@ shinyServer(function(input, output, session) {
   register_adni_inputs <- function(sfx) {
     id <- function(x) paste0(x, sfx)
     r <- adni_ranges
-
-    output[[id("selectAge")]] <- renderUI(sliderInput(id("age"), "Age",
-      min = r$AGE[1], max = r$AGE[2], value = r$AGE, step = 1))
-    output[[id("selectAV45")]] <- renderUI(sliderInput(id("av45bl"), "AV45 (SUVR)",
-      min = r$AV45.bl[1], max = r$AV45.bl[2], value = r$AV45.bl, step = 0.01))
-    output[[id("selectAbeta")]] <- renderUI(sliderInput(id("abetabl"), "CSF Aβ42 (pg/ml)",
-      min = r$ABETA.bl[1], max = r$ABETA.bl[2], value = r$ABETA.bl))
-    output[[id("selectTau")]] <- renderUI(sliderInput(id("taubl"), "CSF Tau (pg/ml)",
-      min = r$TAU.bl[1], max = r$TAU.bl[2], value = r$TAU.bl))
-    output[[id("selectRatio")]] <- renderUI(sliderInput(id("tauRatio"), "CSF Tau/Aβ42 ratio",
-      min = r$RATIO[1], max = r$RATIO[2], value = r$RATIO, step = 0.01))
+    slider <- function(out, col, label, step) {
+      output[[id(out)]] <- renderUI(sliderInput(id(col), label,
+        min = r[[col]][1], max = r[[col]][2], value = r[[col]], step = step))
+    }
+    slider("selectAge", "AGE", "Age", 1)
+    slider("selectCL", "CL.bl", "Amyloid PET (Centiloid)", 1)
+    slider("selectPtau217", "PTAU217.bl", "Plasma %p-tau217 (C2N)", 0.1)
+    slider("selectAbeta", "ABETA42.bl", "CSF Aβ42 (pg/ml, Elecsys)", 1)
+    slider("selectPtau", "PTAU.bl", "CSF pTau181 (pg/ml, Elecsys)", 0.1)
+    slider("selectRatio", "PTAU_ABETA42.bl", "CSF pTau181/Aβ42 ratio", 0.001)
+    slider("selectMMSE", "MMSE.bl", "MMSE", 1)
+    slider("selectCDRSB", "CDRSB.bl", "CDR-SB", 0.5)
+    slider("selectLogMem", "LDELTOTAL.bl", "Logical Memory (delayed)", 1)
     output[[id("selectDx")]] <- renderUI(checkboxGroupInput(id("dx"), "Baseline diagnosis",
       choices = adni_dx_levels, selected = adni_dx_levels, inline = TRUE))
-    output[[id("selectMMSE")]] <- renderUI(sliderInput(id("mmsebl"), "MMSE",
-      min = r$MMSE.bl[1], max = r$MMSE.bl[2], value = r$MMSE.bl, step = 1))
-    output[[id("selectCDRSB")]] <- renderUI(sliderInput(id("cdrsbbl"), "CDR-SB",
-      min = r$CDRSB.bl[1], max = r$CDRSB.bl[2], value = r$CDRSB.bl, step = 0.5))
-    output[[id("selectLogMem")]] <- renderUI(sliderInput(id("logmembbl"), "Logical Memory (delayed)",
-      min = r$LDELTOTAL.bl[1], max = r$LDELTOTAL.bl[2], value = r$LDELTOTAL.bl, step = 1))
+    output[[id("selectAmy")]] <- renderUI(checkboxGroupInput(id("amy"), "Amyloid status",
+      choices = adni_amy_levels, selected = adni_amy_levels, inline = TRUE))
     output[[id("selectDuration")]] <- renderUI(sliderInput(id("studyDuration"),
       "Study duration (years)", min = 1, max = 5, value = 1.5, step = 0.5))
 
     # Only selected criteria are active
-    controls <- c(AGE = "age", ABETA.bl = "abetabl", APOE4 = "APOE4", TAU.bl = "taubl",
-      DX.bl = "dx", "TAU/ABETA" = "tauRatio", AV45.bl = "av45bl",
-      LDELTOTAL.bl = "logmembbl", MMSE.bl = "mmsebl", CDRSB.bl = "cdrsbbl")
+    controls <- c(setNames(names(r), names(r)), APOE4 = "APOE4", DX.bl = "dx",
+      AMYSTAT.bl = "amy")
     observe({
       sel <- input[[id("criteria")]]
       for (nm in names(controls)) {
@@ -237,23 +234,25 @@ shinyServer(function(input, output, session) {
     })
 
     reactive({
-      req(input[[id("studyDuration")]], input[[id("age")]])
+      req(input[[id("studyDuration")]], input[[id("AGE")]])
       sel <- input[[id("criteria")]]
       if ("APOE4" %in% sel) validate(need(length(input[[id("APOE4")]]) > 0,
         "Select at least one APOE4 status."))
       if ("DX.bl" %in% sel) validate(need(length(input[[id("dx")]]) > 0,
         "Select at least one baseline diagnosis."))
-      adni_filter(adnimerge, list(
-        criteria = sel,
-        age = input[[id("age")]], abeta = input[[id("abetabl")]],
-        tau = input[[id("taubl")]], ratio = input[[id("tauRatio")]],
-        av45 = input[[id("av45bl")]], logmem = input[[id("logmembbl")]],
-        mmse = input[[id("mmsebl")]], cdrsb = input[[id("cdrsbbl")]],
-        dx = input[[id("dx")]], apoe = input[[id("APOE4")]],
-        duration = input[[id("studyDuration")]]
-      ))
+      if ("AMYSTAT.bl" %in% sel) validate(need(length(input[[id("amy")]]) > 0,
+        "Select at least one amyloid status."))
+      crit <- lapply(setNames(names(r), names(r)), function(nm) input[[id(nm)]])
+      crit$criteria <- sel
+      crit$dx <- input[[id("dx")]]
+      crit$amy <- input[[id("amy")]]
+      crit$apoe <- input[[id("APOE4")]]
+      crit$duration <- input[[id("studyDuration")]]
+      adni_filter(adni, crit)
     })
   }
+
+  outcome_label <- function(x) names(adni_outcomes)[adni_outcomes == x]
 
   # Individual trajectories without participant IDs in the hover text
   spaghetti_plot <- function(dat, y, ylab) {
@@ -271,7 +270,8 @@ shinyServer(function(input, output, session) {
   }
 
   # ADNI pilot generator: slope model ----
-  subdata <- register_adni_inputs("")
+  subdata_all <- register_adni_inputs("")
+  subdata <- reactive(adni_pilot(subdata_all(), input$longout))
 
   observeEvent(input$methodADNI, {
     shinyjs::toggleState("edlandAllocationADNI", condition = input$methodADNI == "edland")
@@ -281,12 +281,15 @@ shinyServer(function(input, output, session) {
     baseline_table(subdata(), input$criteria, input$summaryby),
     sanitize.text.function = function(x) x)
 
-  output$indPlot <- renderPlotly(spaghetti_plot(subdata(), input$longout, input$longout))
-  output$plotProfile <- renderPlotly(profile_plot(subdata(), input$longout, input$longout))
+  output$indPlot <- renderPlotly(spaghetti_plot(subdata(), "Y", outcome_label(input$longout)))
+  output$plotProfile <- renderPlotly(profile_plot(subdata(), "Y", outcome_label(input$longout)))
 
   modelFit <- reactive({
+    validate(need(sum(table(droplevels(subdata()$RID)) >= 3) >= 10,
+      paste("Too few participants have three or more observations to estimate random slopes.",
+        "Try a longer study duration (amyloid PET is acquired about every two years).")))
     rhs <- paste(c(input$selectCovariates, "Years.bl + (Years.bl | RID)"), collapse = " + ")
-    fit <- tryCatch(lmer(as.formula(paste(input$longout, "~", rhs)), data = subdata()),
+    fit <- tryCatch(lmer(as.formula(paste("Y ~", rhs)), data = subdata()),
       error = function(e) NULL)
     validate(need(!is.null(fit), "The mixed model could not be fitted to the selected ADNI sample."))
     fit
@@ -319,6 +322,7 @@ shinyServer(function(input, output, session) {
 
   output$summarySelectionADNI <- renderTable({
     summary_table(
+      "Outcome" = outcome_label(input$longout),
       "Method" = methods[input$methodADNI],
       "Type of test" = input$alternativeADNI,
       "Type I error" = input$alphaADNI,
@@ -335,15 +339,19 @@ shinyServer(function(input, output, session) {
 
   # Change from baseline at 6-monthly post-baseline visits up to the study duration
   subdataMMRM <- reactive({
-    adni <- subdataMMRM_base()
-    adni$Y <- adni[[input$longoutMMRM]]
+    adni <- adni_pilot(subdataMMRM_base(), input$longoutMMRM) %>%
+      mutate(RID = as.character(RID))
     adni <- left_join(
       adni %>% filter(M == 0) %>% select(RID, Y),
       adni %>% filter(M > 0, M %% 6 == 0),
       suffix = c(".bl", ""), by = "RID"
     ) %>%
       mutate(Y.ch = Y - Y.bl) %>%
-      filter(!is.na(Y.ch))
+      filter(!is.na(Y.ch)) %>%
+      # Visits with very few participants make the MMRM unestimable
+      group_by(M) %>%
+      filter(n_distinct(RID) >= 10) %>%
+      ungroup()
     validate(need(nrow(adni) > 0, "No follow-up data for the selected sample and outcome."))
     adni %>%
       mutate(
@@ -355,20 +363,26 @@ shinyServer(function(input, output, session) {
   endpoint_level <- reactive(as.character(input$studyDurationMMRM))
 
   output$baselineSummaryMMRM <- renderTable(
-    baseline_table(subdataMMRM_base(), input$criteriaMMRM, input$summarybyMMRM),
+    baseline_table(subdataMMRM(), input$criteriaMMRM, input$summarybyMMRM),
     sanitize.text.function = function(x) x)
 
   modelFitMMRM <- reactive({
     dat <- subdataMMRM()
     validate(need(endpoint_level() %in% levels(dat$Yr),
       "The selected sample has no data at the end of the study duration."))
-    cor_struct <- switch(input$matrixADNIMMRM,
+    multi <- nlevels(dat$Yr) > 1
+    if (multi) validate(need(sum(table(dat$RID) >= 2) >= 10,
+      paste("Too few participants have more than one follow-up visit to estimate the",
+        "correlation between visits. Try a longer study duration (amyloid PET is",
+        "acquired about every two years).")))
+    # With one post-baseline visit the MMRM reduces to ANCOVA
+    cor_struct <- if (multi) switch(input$matrixADNIMMRM,
       exchangeable = corCompSymm(form = ~ t.index | RID),
       general = corSymm(form = ~ t.index | RID),
       ar1 = corAR1(form = ~ t.index | RID))
-    rhs <- paste(c(input$selectCovariatesMMRM, "Y.bl", "Yr"), collapse = " + ")
+    rhs <- paste(c(input$selectCovariatesMMRM, "Y.bl", if (multi) "Yr"), collapse = " + ")
     fit <- tryCatch(gls(as.formula(paste("Y.ch ~", rhs)), data = dat, na.action = na.omit,
-      correlation = cor_struct, weights = varIdent(form = ~ 1 | Yr)),
+      correlation = cor_struct, weights = if (multi) varIdent(form = ~ 1 | Yr)),
       error = function(e) NULL)
     validate(need(!is.null(fit), "The MMRM could not be fitted to the selected ADNI sample."))
     fit
@@ -389,6 +403,7 @@ shinyServer(function(input, output, session) {
   # Residual SD at the final visit
   sigmaaMMRM <- reactive({
     fit <- modelFitMMRM()
+    if (is.null(fit$modelStruct$varStruct)) return(fit$sigma)
     w <- coef(fit$modelStruct$varStruct, unconstrained = FALSE, allCoef = TRUE)
     unname(fit$sigma * w[endpoint_level()])
   })
@@ -397,6 +412,7 @@ shinyServer(function(input, output, session) {
   corMMRM <- reactive({
     fit <- modelFitMMRM()
     K <- nlevels(subdataMMRM()$Yr)
+    if (is.null(fit$modelStruct$corStruct)) return(diag(K))
     C <- full_cor(fit$modelStruct$corStruct, K)
     validate(need(min(eigen(C, symmetric = TRUE, only.values = TRUE)$values) > 1e-8,
       "The estimated correlation matrix is not positive definite. Try another structure or a broader sample."))
@@ -406,9 +422,9 @@ shinyServer(function(input, output, session) {
   output$modelFitSummaryMMRM <- renderPrint(summary(modelFitMMRM()))
 
   output$indPlotMMRM <- renderPlotly(spaghetti_plot(subdataMMRM(), "Y.ch",
-    paste(input$longoutMMRM, "change from baseline")))
+    paste(outcome_label(input$longoutMMRM), "change from baseline")))
   output$plotProfileMMRM <- renderPlotly(profile_plot(subdataMMRM(), "Y.ch",
-    paste(input$longoutMMRM, "change from baseline")))
+    paste(outcome_label(input$longoutMMRM), "change from baseline")))
 
   output$digglePlotMMRM <- renderPlotly({
     C <- corMMRM()
@@ -437,6 +453,7 @@ shinyServer(function(input, output, session) {
 
   output$summarySelectionADNIMMRM <- renderTable({
     summary_table(
+      "Outcome" = outcome_label(input$longoutMMRM),
       "Var-cov structure" = varCov[input$matrixADNIMMRM],
       "Type of test" = input$alternativeADNIMMRM,
       "Type I error" = input$alphaADNIMMRM,
@@ -482,7 +499,7 @@ shinyServer(function(input, output, session) {
       p("Data used in the ADNI-based generator were obtained from the Alzheimer's
         Disease Neuroimaging Initiative (ADNI)",
         tags$a(href = "https://adni.loni.usc.edu", "database"),
-        paste0("on ", adniDate, ". As such, the investigators within the ADNI
+        paste0("through the ", adniSource, " R package (built ", adniDate, "). As such, the investigators within the ADNI
         contributed to the design and implementation of ADNI and/or provided data
         but did not participate in the development of this dashboard. A complete
         listing of ADNI investigators can be found at:"),
@@ -500,7 +517,7 @@ shinyServer(function(input, output, session) {
           tags$a(href = "https://CRAN.R-project.org/package=longpower", "longpower"),
           "package (Iddi and Donohue, 2022,",
           tags$a(href = "https://journal.r-project.org/articles/RJ-2022-022/", "The R Journal"), ")"),
-        tags$li("ADNI data: the", tags$a(href = "https://adni.bitbucket.io/", "ADNIMERGE"), "package"),
+        tags$li("ADNI data: the", tags$a(href = "https://adni.loni.usc.edu", "ADNIMERGE2"), "package"),
         tags$li("Dashboard interface: the",
           tags$a(href = "https://rstudio.github.io/shinydashboard/", "shinydashboard"), "package"),
         tags$li("Visualization: the", tags$a(href = "https://plotly.com/r/", "plotly"), "and",
@@ -517,7 +534,7 @@ shinyServer(function(input, output, session) {
       p("If you have any questions, comments, or suggestions, please email Samuel
         (siddi@aphrc.org) or Michael (mdonohue@usc.edu)."),
       h3("Data version"),
-      p(adniDate),
+      p(paste0(adniSource, ", built ", adniDate)),
       br()
     )
   })

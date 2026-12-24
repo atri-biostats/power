@@ -13,10 +13,11 @@ library(nlme)
 library(arsenal)
 
 # ADNI data ----
-# Built offline (see data-raw/ once ADNIMERGE2 support is added). The path can
-# be overridden with the POWER_ADNI_DATA environment variable.
-# Provides `adnimerge` (long format) and `adniDate`.
-load(Sys.getenv("POWER_ADNI_DATA", "ADNIMERGE.rdata"))
+# Built offline from ADNIMERGE2 by data-raw/build_adni.R. The path can be
+# overridden with the POWER_ADNI_DATA environment variable.
+# Provides `adni` (long format: one row per participant x outcome x visit),
+# `adniDate` and `adniSource`.
+load(Sys.getenv("POWER_ADNI_DATA", "adni.rdata"))
 
 # Labels ----
 methods <- c(
@@ -115,25 +116,58 @@ describe_lmm <- function(method) {
 }
 
 # ADNI helpers ----
-# Slider limits computed once from the data
+adni_outcomes <- c(
+  "CDR-SB" = "CDRSB",
+  "ADAS-Cog 11" = "ADAS11",
+  "ADAS-Cog 13" = "ADAS13",
+  "MMSE" = "MMSE",
+  "mPACC (Trails B)" = "mPACCtrailsB",
+  "Amyloid PET (Centiloid)" = "CL"
+)
+
+# Inclusion/exclusion criteria: labels and baseline column names
+adni_criteria <- c(
+  "Age" = "AGE",
+  "APOE4" = "APOE4",
+  "Diagnosis" = "DX.bl",
+  "Amyloid status" = "AMYSTAT.bl",
+  "Amyloid PET (Centiloid)" = "CL.bl",
+  "Plasma %p-tau217" = "PTAU217.bl",
+  "CSF Aβ42" = "ABETA42.bl",
+  "CSF pTau181" = "PTAU.bl",
+  "CSF pTau181/Aβ42" = "PTAU_ABETA42.bl",
+  "Logical Memory" = "LDELTOTAL.bl",
+  "MMSE" = "MMSE.bl",
+  "CDR-SB" = "CDRSB.bl"
+)
+
+adni_covariates <- c("Age" = "AGE", "Gender" = "PTGENDER", "Education" = "PTEDUCAT",
+  "Ethnicity" = "PTETHCAT", "Race" = "PTRACCAT")
+
+# Slider limits computed once from the baseline data
 rng_of <- function(x, digits = 0) {
   x <- suppressWarnings(as.numeric(x))
   c(floor(min(x, na.rm = TRUE) * 10^digits) / 10^digits,
     ceiling(max(x, na.rm = TRUE) * 10^digits) / 10^digits)
 }
 
-adni_ranges <- list(
-  AGE = rng_of(adnimerge$AGE),
-  ABETA.bl = rng_of(adnimerge$ABETA.bl),
-  TAU.bl = rng_of(adnimerge$TAU.bl),
-  RATIO = rng_of(adnimerge$TAU.bl / adnimerge$ABETA.bl, 2),
-  AV45.bl = rng_of(adnimerge$AV45.bl, 2),
-  LDELTOTAL.bl = rng_of(adnimerge$LDELTOTAL.bl),
-  MMSE.bl = rng_of(adnimerge$MMSE.bl),
-  CDRSB.bl = rng_of(adnimerge$CDRSB.bl, 1)
-)
+local({
+  b <- adni[!duplicated(adni$RID), ]
+  adni_ranges <<- list(
+    AGE = rng_of(b$AGE),
+    CL.bl = rng_of(b$CL.bl),
+    PTAU217.bl = rng_of(b$PTAU217.bl, 1),
+    ABETA42.bl = rng_of(b$ABETA42.bl),
+    PTAU.bl = rng_of(b$PTAU.bl, 1),
+    PTAU_ABETA42.bl = rng_of(b$PTAU_ABETA42.bl, 3),
+    LDELTOTAL.bl = rng_of(b$LDELTOTAL.bl),
+    MMSE.bl = rng_of(b$MMSE.bl),
+    CDRSB.bl = rng_of(b$CDRSB.bl, 1)
+  )
+})
 
-adni_dx_levels <- levels(adnimerge$DX.bl)
+adni_dx_levels <- levels(adni$DX.bl)
+adni_amy_levels <- levels(adni$AMYSTAT.bl)
 
 # Keep x within rng. If the slider still covers the full data range the
 # criterion is inactive and participants with missing values are kept;
@@ -145,59 +179,58 @@ in_range <- function(x, rng, full) {
   !is.na(x) & x >= rng[1] & x <= rng[2]
 }
 
-# Apply inclusion/exclusion criteria. `crit` is a list with elements
-# criteria, age, abeta, tau, ratio, av45, logmem, mmse, cdrsb, dx, apoe,
-# duration (years).
+# Apply inclusion/exclusion criteria. `crit` has elements criteria (selected
+# column names), duration (years), dx, amy, apoe, and one slider range per
+# numeric criterion, named by column.
 adni_filter <- function(data, crit) {
   sel <- crit$criteria
   data <- data %>%
-    filter(M <= crit$duration * 12,
-      is.na(Years.bl) | Years.bl <= crit$duration + 0.25)
+    filter(M <= crit$duration * 12, Years.bl <= crit$duration + 0.25)
   keep <- rep(TRUE, nrow(data))
-  ratio <- data$TAU.bl / data$ABETA.bl
-  checks <- list(
-    AGE = list(data$AGE, crit$age),
-    ABETA.bl = list(data$ABETA.bl, crit$abeta),
-    TAU.bl = list(data$TAU.bl, crit$tau),
-    "TAU/ABETA" = list(ratio, crit$ratio, adni_ranges$RATIO),
-    AV45.bl = list(data$AV45.bl, crit$av45),
-    LDELTOTAL.bl = list(data$LDELTOTAL.bl, crit$logmem),
-    MMSE.bl = list(data$MMSE.bl, crit$mmse),
-    CDRSB.bl = list(data$CDRSB.bl, crit$cdrsb)
-  )
-  for (nm in intersect(names(checks), sel)) {
-    ck <- checks[[nm]]
-    full <- if (length(ck) == 3) ck[[3]] else adni_ranges[[nm]]
-    keep <- keep & in_range(ck[[1]], ck[[2]], full)
+  for (nm in intersect(names(adni_ranges), sel)) {
+    keep <- keep & in_range(data[[nm]], crit[[nm]], adni_ranges[[nm]])
   }
   if ("DX.bl" %in% sel && !setequal(crit$dx, adni_dx_levels)) {
     keep <- keep & data$DX.bl %in% crit$dx
   }
+  if ("AMYSTAT.bl" %in% sel && !setequal(crit$amy, adni_amy_levels)) {
+    keep <- keep & data$AMYSTAT.bl %in% crit$amy
+  }
   if ("APOE4" %in% sel && length(crit$apoe) == 1) {
     keep <- keep & if (crit$apoe == "Positive") data$APOE4 %in% 1:2 else data$APOE4 %in% 0
   }
-  data[keep, ] %>% mutate(RID = factor(RID))
+  data[keep, ]
+}
+
+# Pilot data for one outcome; Y is the outcome value. Only participants with
+# a baseline and at least one follow-up value contribute to the estimates.
+adni_pilot <- function(data, outcome) {
+  data <- data[data$PARAM == outcome, ]
+  has_bl <- unique(data$RID[data$M == 0])
+  has_fu <- unique(data$RID[data$M > 0])
+  data <- data[data$RID %in% intersect(has_bl, has_fu), ]
+  validate(need(nrow(data) > 0, "No follow-up data for the selected sample and outcome."))
+  data$Y <- data$AVAL
+  data$RID <- factor(data$RID)
+  data
 }
 
 # Baseline summary table via arsenal::tableby
 baseline_table <- function(dat, criteria, by) {
-  a <- setdiff(criteria, "")
+  a <- setdiff(criteria, c("", by))
   validate(need(length(a) > 0, "Select at least one inclusion/exclusion criterion to summarize."))
   dat <- dat[!duplicated(dat$RID), ]
-  if ("TAU/ABETA" %in% a) {
-    dat$TAU_ABETA <- dat$TAU.bl / dat$ABETA.bl
-    a[a == "TAU/ABETA"] <- "TAU_ABETA"
-  }
   if ("APOE4" %in% a) {
     dat$APOE4 <- factor(ifelse(dat$APOE4 %in% 1:2, "Positive",
       ifelse(dat$APOE4 %in% 0, "Negative", NA)))
   }
+  labs <- setNames(as.list(names(adni_criteria)), adni_criteria)
   tbl <- arsenal::tableby(as.formula(paste(by, "~", paste(a, collapse = "+"))),
     data = dat,
     numeric.stats = c("N", "Nmiss", "range", "meansd", "medianq1q3"),
     cat.stats = c("N", "Nmiss", "countpct"),
     digits = 1)
-  as.data.frame(summary(tbl, text = "html"))
+  as.data.frame(summary(tbl, labelTranslations = labs[a], text = "html"))
 }
 
 # Correlation matrix input for the MMRM tab
@@ -235,4 +268,48 @@ full_cor <- function(cs, K) {
 
 check_retention <- function(r) {
   all(is.finite(r)) && all(r > 0 & r <= 1) && all(diff(r) <= 0)
+}
+
+# ADNI tab UI pieces, shared by the slope tab (sfx = "") and MMRM tab ("MMRM")
+adni_criteria_boxes <- function(sfx) {
+  id <- function(x) paste0(x, sfx)
+  list(
+    fluidRow(
+      box(status = "danger", title = "Baseline selections", solidHeader = TRUE, width = 12,
+        multiInput(id("criteria"), "Inc/Exc criteria",
+          choiceNames = names(adni_criteria), choiceValues = unname(adni_criteria),
+          selected = unname(adni_criteria),
+          options = list(enable_search = TRUE,
+            non_selected_header = "Choose to select:",
+            selected_header = "You have selected:")))
+    ),
+    fluidRow(
+      box(status = "danger", title = "Inclusion/Exclusion criteria", solidHeader = TRUE, width = 12,
+        helpText("A criterion is applied only when it is selected above and its slider is
+          narrowed. Participants missing a measure are excluded once its range is narrowed."),
+        fluidRow(
+          column(3, uiOutput(id("selectAge"))),
+          column(3, checkboxGroupInput(id("APOE4"), "APOE4 status",
+            choices = c("Positive", "Negative"), selected = c("Positive", "Negative"))),
+          column(3, uiOutput(id("selectDx"))),
+          column(3, uiOutput(id("selectDuration")))
+        ),
+        fluidRow(
+          column(4, uiOutput(id("selectAmy"))),
+          column(4, uiOutput(id("selectCL"))),
+          column(4, uiOutput(id("selectPtau217")))
+        ),
+        fluidRow(
+          column(4, uiOutput(id("selectAbeta"))),
+          column(4, uiOutput(id("selectPtau"))),
+          column(4, uiOutput(id("selectRatio")))
+        ),
+        fluidRow(
+          column(4, uiOutput(id("selectMMSE"))),
+          column(4, uiOutput(id("selectCDRSB"))),
+          column(4, uiOutput(id("selectLogMem")))
+        )
+      )
+    )
+  )
 }

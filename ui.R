@@ -163,52 +163,14 @@ shinyUI(dashboardPage(skin = 'blue',
       ), #tabItem2 end
       # lmm ADNI ----
       tabItem(tabName = "lmmpowerADNI",
-        ## baseline selections ----
+        adni_criteria_boxes(""),
         fluidRow(
-          box(status = 'danger', title='Baseline selections', solidHeader = T,width = 12,
-            fluidRow(
-              column(12, multiInput("criteria", "Inc/Exc criteria", 
-                choiceNames = c("Age","CSF Aβ42",
-                  "APOE4","CSF Tau","Diagnosis",
-                  "CSF Tau/Aβ42", "AV45 (SUVR)", "Logical Memory", "MMSE", "CDRSB"),
-                choiceValues = c("AGE", "ABETA.bl",
-                "APOE4", "TAU.bl", "DX.bl",
-                "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                selected = c("AGE", "ABETA.bl",
-                  "APOE4", "TAU.bl", "DX.bl",
-                  "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                options = list(
-                  enable_search = T,
-                  non_selected_header = "Choose to select:",
-                  selected_header = "You have selected:"
-                )))
-            )  
-          )
-        ),
-        ## Inclusion/Exclusion criteria ----
-        fluidRow(
-          box(status = 'danger', title='Inclusion/Exclusion criteria', solidHeader = T,width = 12,
-            fluidRow(
-              column(3, uiOutput("selectAge")), column(3, checkboxGroupInput('APOE4', "APOE4 status", 
-                choices = c("Positive", "Negative"), selected =c("Positive", "Negative"))),
-              column(3, uiOutput("selectAV45")),
-              column(3, uiOutput("selectDuration"))
-            ),
-            fluidRow(
-              column(4, uiOutput("selectAbeta")),column(4, uiOutput("selectTau")), column(4, uiOutput("selectRatio"))
-            ),
-            fluidRow(
-              column(3, uiOutput("selectDx")), #helpText("You should not deselect all")), 
-              column(3, uiOutput("selectMMSE")), column(3, uiOutput("selectCDRSB")),
-              column(3, uiOutput("selectLogMem"))
-            )
-          ),
           ## baseline summary ----
           box(status = 'success', title='Baseline summary', solidHeader = T,width = 12,
             fluidRow(
               column(6, radioButtons(inputId = "summaryby", "Summarize by", 
-                choices = c("Gender"="PTGENDER","Education"="PTEDUCAT",
-                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"),selected = "PTGENDER",
+                choices = c("Diagnosis" = "DX.bl", "Amyloid status" = "AMYSTAT.bl", "Gender" = "PTGENDER",
+                  "Ethnicity" = "PTETHCAT", "Race" = "PTRACCAT"),selected = "DX.bl",
                 inline = T))
             ),
             fluidRow(
@@ -219,8 +181,7 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Covariate Options', solidHeader = T,width = 5,
             fluidRow(
               column(12,checkboxGroupInput('selectCovariates', 'Select covariate', 
-                choices = c("Age"="AGE","Gender"="PTGENDER","Education"="PTEDUCAT",
-                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"), 
+                choices = adni_covariates, 
                 selected = NULL, inline = T))
             )
           ),
@@ -228,8 +189,7 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Outcome Options', solidHeader = T,width = 7,
             fluidRow(
               column(12, radioButtons("longout",label = "Longitudinal Outcomes", 
-                choices = c("FDG PET"="FDG","AV45 PET"="AV45","ADAS11"="ADAS11","ADAS13"="ADAS13","MMSE"="MMSE",
-                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = "CDRSB", inline=T))
+                choices = adni_outcomes, selected = "CDRSB", inline = TRUE))
               
             )
           ),
@@ -284,55 +244,15 @@ shinyUI(dashboardPage(skin = 'blue',
       ), #tabitem3 ends
       # mmrm ADNI ----
       tabItem(tabName = "powermmrmADNI",
-        ## Baseline selections ----
+        adni_criteria_boxes("MMRM"),
         fluidRow(
-          box(status = 'danger', title='Baseline selections', solidHeader = T,width = 12,
-            fluidRow(
-              column(12, multiInput("criteriaMMRM", "Inc/Exc criteria", 
-                choiceNames = c("Age","CSF Aβ42",
-                  "APOE4","CSF Tau","Diagnosis",
-                  "CSF Tau/Aβ42", "AV45 (SUVR)", "Logical Memory", "MMSE", "CDRSB"),
-                choiceValues = c("AGE", "ABETA.bl",
-                  "APOE4", "TAU.bl", "DX.bl",
-                  "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                selected = c("AGE", "ABETA.bl",
-                  "APOE4", "TAU.bl", "DX.bl",
-                  "TAU/ABETA", "AV45.bl", "LDELTOTAL.bl", "MMSE.bl", "CDRSB.bl"),
-                options = list(
-                  enable_search = T,
-                  non_selected_header = "Choose to select:",
-                  selected_header = "You have selected:"
-                )))
-            )  
-          )
-        ),
-        fluidRow(
-          ## Inclusion/Exclusion criteria ----
-          box(status = 'danger', title='Inclusion/Exclusion criteria', solidHeader = T,width = 12,
-            fluidRow(
-              column(3, uiOutput("selectAgeMMRM")), column(3, checkboxGroupInput('APOE4MMRM', label = "APOE4 status", 
-                choices = c("Positive", "Negative"), selected =c("Positive", "Negative"))),
-              #             helpText("You should not deselect both")),
-              column(3, uiOutput("selectAV45MMRM")),
-              column(3, uiOutput("selectDurationMMRM"))
-            ),
-            fluidRow(
-              column(4, uiOutput("selectAbetaMMRM")),column(4, uiOutput("selectTauMMRM")), column(4, uiOutput("selectRatioMMRM"))
-            ),
-            fluidRow(
-              column(3, uiOutput("selectDxMMRM")), #helpText("You should not deselect all")), 
-              column(3, uiOutput("selectMMSEMMRM")), 
-              column(3, uiOutput("selectCDRSBMMRM")),
-              column(3, uiOutput("selectLogMemMMRM"))
-            )
-          ),
           ## Baseline summary ----
           box(status = 'success', title='Baseline summary', solidHeader = T,width = 12,
             fluidRow(
               column(6, radioButtons(inputId = "summarybyMMRM", "Summarize by", 
-                choices = c("Gender"="PTGENDER","Education"="PTEDUCAT",
-                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"),
-                selected = "PTGENDER",
+                choices = c("Diagnosis" = "DX.bl", "Amyloid status" = "AMYSTAT.bl", "Gender" = "PTGENDER",
+                  "Ethnicity" = "PTETHCAT", "Race" = "PTRACCAT"),
+                selected = "DX.bl",
                 inline = T))
             ),
             fluidRow(
@@ -347,8 +267,7 @@ shinyUI(dashboardPage(skin = 'blue',
               #       choices = c("APOE+"=0, "APOE-"=1), selected = c("APOE+"=0, "APOE-"=1))),column(4, uiOutput("selectRace"))
               # 
               column(12,checkboxGroupInput('selectCovariatesMMRM', 'Select covariate', 
-                choices = c("Age"="AGE","Gender"="PTGENDER","Education"="PTEDUCAT",
-                  "Ethnicity"="PTETHCAT","Race"="PTRACCAT"), 
+                choices = adni_covariates, 
                 selected = NULL, inline = T))
             )
           ),
@@ -356,8 +275,7 @@ shinyUI(dashboardPage(skin = 'blue',
           box(status = 'danger', title='Outcome Options', solidHeader = T,width = 7,
             fluidRow(
               column(12, radioButtons("longoutMMRM",label = "Longitudinal Outcomes", 
-                choices = c("FDG PET"="FDG","AV45 PET"="AV45","ADAS11"="ADAS11","ADAS13"="ADAS13","MMSE"="MMSE",
-                  "CDRSB"="CDRSB","mPACCtrailsB"="mPACCtrailsB"), selected = "CDRSB", inline=T))
+                choices = adni_outcomes, selected = "CDRSB", inline = TRUE))
               
             )
           ),
