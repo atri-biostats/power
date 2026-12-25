@@ -10,7 +10,6 @@ library(dplyr)
 library(longpower)
 library(lme4)
 library(nlme)
-library(arsenal)
 
 # ADNI data ----
 # Built offline from ADNIMERGE2 by data-raw/build_adni.R. The path can be
@@ -215,7 +214,68 @@ adni_pilot <- function(data, outcome) {
   data
 }
 
-# Baseline summary table via arsenal::tableby
+# Disclosure control ----
+# The app shows only aggregates. Counts below adni_min_n are suppressed, and
+# statistics are reported only for groups of at least adni_min_n participants.
+adni_min_n <- 10
+fmt_n <- function(n) ifelse(n < adni_min_n, paste0("<", adni_min_n), as.character(n))
+fmt_num <- function(x) formatC(x, digits = 1, format = "f", big.mark = ",")
+
+# Participant count for a pilot data set, with a guard for small samples
+check_min_n <- function(dat) {
+  n <- length(unique(dat$RID))
+  validate(need(n >= adni_min_n, paste("Fewer than", adni_min_n,
+    "participants meet the selected criteria. Broaden the criteria or lengthen the study.")))
+  n
+}
+
+# Mean and 95% CI by nominal visit; visits with few participants are dropped
+visit_summary <- function(dat, y) {
+  dat %>%
+    filter(!is.na(.data[[y]])) %>%
+    group_by(M) %>%
+    summarise(n = n_distinct(RID), mean = mean(.data[[y]]),
+      se = sd(.data[[y]]) / sqrt(n()), .groups = "drop") %>%
+    filter(n >= adni_min_n) %>%
+    mutate(Years = M / 12, lower = mean - 1.96 * se, upper = mean + 1.96 * se)
+}
+
+small_visit_note <- function(dat, y) {
+  shown <- nrow(visit_summary(dat, y))
+  total <- length(unique(dat$M[!is.na(dat[[y]])]))
+  if (total > shown) paste0("Visits with fewer than ", adni_min_n,
+    " participants are not shown.") else ""
+}
+
+mean_plot <- function(dat, y, ylab) {
+  vs <- visit_summary(dat, y)
+  validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
+  p <- ggplot(vs, aes(x = Years, y = mean,
+      text = paste0("Year ", Years, "<br>Mean ", round(mean, 2),
+        " (95% CI ", round(lower, 2), " to ", round(upper, 2), ")<br>n = ", n))) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, group = 1), alpha = 0.2) +
+    geom_line(aes(group = 1)) + geom_point() + theme_bw() +
+    xlab("Years from baseline") + ylab(paste(ylab, "(mean, 95% CI)"))
+  ggplotly(p, tooltip = "text") %>%
+    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
+      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
+}
+
+count_plot <- function(dat, y) {
+  vs <- visit_summary(dat, y)
+  validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
+  p <- ggplot(vs, aes(x = Years, y = n, text = paste0("Year ", Years, "<br>n = ", n))) +
+    geom_col(width = 0.35) + theme_bw() +
+    xlab("Years from baseline") + ylab("Participants with data")
+  ggplotly(p, tooltip = "text") %>%
+    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
+      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
+}
+
+# Baseline summary of the selected sample, one row per participant.
+# Groups smaller than adni_min_n are pooled into "Other"; if the pool is still
+# too small it is hidden, and the Overall column is dropped so the hidden
+# group cannot be recovered by subtraction.
 baseline_table <- function(dat, criteria, by) {
   a <- setdiff(criteria, c("", by))
   validate(need(length(a) > 0, "Select at least one inclusion/exclusion criterion to summarize."))
@@ -224,13 +284,81 @@ baseline_table <- function(dat, criteria, by) {
     dat$APOE4 <- factor(ifelse(dat$APOE4 %in% 1:2, "Positive",
       ifelse(dat$APOE4 %in% 0, "Negative", NA)))
   }
-  labs <- setNames(as.list(names(adni_criteria)), adni_criteria)
-  tbl <- arsenal::tableby(as.formula(paste(by, "~", paste(a, collapse = "+"))),
-    data = dat,
-    numeric.stats = c("N", "Nmiss", "range", "meansd", "medianq1q3"),
-    cat.stats = c("N", "Nmiss", "countpct"),
-    digits = 1)
-  as.data.frame(summary(tbl, labelTranslations = labs[a], text = "html"))
+  g <- as.character(dat[[by]])
+  g[is.na(g)] <- "Missing"
+  big <- names(which(table(g) >= adni_min_n))
+  g[!g %in% big] <- "Other"
+  groups <- intersect(c(levels(factor(dat[[by]])), "Missing", "Other"), unique(g))
+  hidden <- "Other" %in% groups && sum(g == "Other") < adni_min_n
+  if (hidden) groups <- setdiff(groups, "Other")
+  cols <- c(if (!hidden) list(Overall = rep(TRUE, nrow(dat))),
+    setNames(lapply(groups, function(k) g == k), groups))
+
+  labs <- setNames(names(adni_criteria), adni_criteria)
+  rows <- list(data.frame(Variable = "Participants", Statistic = "N",
+    as.list(vapply(cols, function(i) fmt_n(sum(i)), "")), check.names = FALSE))
+  for (v in a) {
+    x <- dat[[v]]
+    if (is.numeric(x)) {
+      stat <- function(i) {
+        xi <- x[i]; ok <- xi[!is.na(xi)]
+        if (length(ok) < adni_min_n) return(c(fmt_n(length(ok)), fmt_n(sum(is.na(xi))), "", ""))
+        q <- quantile(ok, c(0.5, 0.25, 0.75), names = FALSE)
+        c(fmt_n(length(ok)), fmt_n(sum(is.na(xi))),
+          paste0(fmt_num(mean(ok)), " (", fmt_num(sd(ok)), ")"),
+          paste0(fmt_num(q[1]), " (", fmt_num(q[2]), ", ", fmt_num(q[3]), ")"))
+      }
+      m <- vapply(cols, stat, character(4))
+      rows[[v]] <- data.frame(Variable = c(labs[[v]], "", "", ""),
+        Statistic = c("N", "Missing", "Mean (SD)", "Median (Q1, Q3)"),
+        matrix(m, nrow = 4, dimnames = list(NULL, names(cols))), check.names = FALSE)
+    } else {
+      x <- factor(x)
+      lv <- c(levels(x), "Missing")
+      stat <- function(i) {
+        cnt <- c(table(x[i]), sum(is.na(x[i])))
+        ifelse(cnt < adni_min_n, fmt_n(cnt),
+          paste0(cnt, " (", round(100 * cnt / sum(i)), "%)"))
+      }
+      m <- vapply(cols, stat, character(length(lv)))
+      rows[[v]] <- data.frame(Variable = c(labs[[v]], rep("", length(lv) - 1)),
+        Statistic = lv, matrix(m, nrow = length(lv), dimnames = list(NULL, names(cols))),
+        check.names = FALSE)
+    }
+  }
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  attr(out, "note") <- paste0("Counts below ", adni_min_n, " are shown as <", adni_min_n,
+    "; statistics need at least ", adni_min_n, " participants.",
+    if (any(g == "Other")) if (hidden) paste0(" Groups with fewer than ", adni_min_n,
+      " participants are not shown, nor is the overall column.")
+    else paste0(" Groups with fewer than ", adni_min_n, " participants are pooled as Other."))
+  out
+}
+
+# Model summaries without residual extremes or other individual values
+print_lmer_summary <- function(fit) {
+  cat("Fixed effects\n")
+  print(round(summary(fit)$coefficients, 4))
+  cat("\nRandom effects\n")
+  vc <- as.data.frame(lme4::VarCorr(fit))
+  vc$vcov <- round(vc$vcov, 4); vc$sdcor <- round(vc$sdcor, 4)
+  names(vc) <- c("Group", "Term 1", "Term 2", "Variance/covariance", "SD/correlation")
+  vc[is.na(vc)] <- ""
+  print(vc, row.names = FALSE)
+  cat("\nParticipants:", lme4::ngrps(fit)[["RID"]], " Observations:", nobs(fit), "\n")
+}
+
+print_gls_summary <- function(fit, C, n) {
+  cat("Fixed effects\n")
+  print(round(summary(fit)$tTable, 4))
+  cat("\nResidual SD by visit (years)\n")
+  w <- if (is.null(fit$modelStruct$varStruct)) c("1" = 1) else
+    coef(fit$modelStruct$varStruct, unconstrained = FALSE, allCoef = TRUE)
+  print(round(fit$sigma * w, 4))
+  cat("\nCorrelation between visits\n")
+  print(round(C, 3))
+  cat("\nParticipants:", n, " Observations:", nobs(fit), "\n")
 }
 
 # Correlation matrix input for the MMRM tab
@@ -285,6 +413,7 @@ adni_criteria_boxes <- function(sfx) {
     ),
     fluidRow(
       box(status = "danger", title = "Inclusion/Exclusion criteria", solidHeader = TRUE, width = 12,
+        uiOutput(id("sampleN")),
         helpText("A criterion is applied only when it is selected above and its slider is
           narrowed. Participants missing a measure are excluded once its range is narrowed."),
         fluidRow(
@@ -312,4 +441,17 @@ adni_criteria_boxes <- function(sfx) {
       )
     )
   )
+}
+
+# Baseline table as HTML with its disclosure note
+baseline_html <- function(tbl) {
+  html <- print(xtable::xtable(tbl), type = "html", include.rownames = FALSE,
+    print.results = FALSE, html.table.attributes = 'class="table table-condensed"')
+  tagList(HTML(html), helpText(attr(tbl, "note")))
+}
+
+sample_n_ui <- function(dat, outcome, duration) {
+  p(strong("Selected sample: "), length(unique(dat$RID)),
+    " participants with baseline and follow-up ", outcome, " data within ",
+    duration, " years.")
 }

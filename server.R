@@ -254,35 +254,26 @@ shinyServer(function(input, output, session) {
 
   outcome_label <- function(x) names(adni_outcomes)[adni_outcomes == x]
 
-  # Individual trajectories without participant IDs in the hover text
-  spaghetti_plot <- function(dat, y, ylab) {
-    p <- ggplot(dat, aes(x = Years.bl, y = .data[[y]], group = RID)) +
-      geom_line(alpha = 0.25) + theme_bw() +
-      xlab("Years from baseline") + ylab(ylab)
-    ggplotly(p, tooltip = c("x", "y"))
-  }
-
-  profile_plot <- function(dat, y, ylab) {
-    p <- ggplot(dat, aes(x = Years.bl, y = .data[[y]])) +
-      geom_point(alpha = 0.25) + geom_smooth() + theme_bw() +
-      xlab("Years from baseline") + ylab(ylab)
-    ggplotly(p, tooltip = c("x", "y"))
-  }
-
   # ADNI pilot generator: slope model ----
   subdata_all <- register_adni_inputs("")
-  subdata <- reactive(adni_pilot(subdata_all(), input$longout))
+  subdata <- reactive({
+    d <- adni_pilot(subdata_all(), input$longout)
+    check_min_n(d)
+    d
+  })
+
+  output$sampleN <- renderUI(sample_n_ui(subdata(), outcome_label(input$longout),
+    input$studyDuration))
 
   observeEvent(input$methodADNI, {
     shinyjs::toggleState("edlandAllocationADNI", condition = input$methodADNI == "edland")
   })
 
-  output$baselineSummary <- renderTable(
-    baseline_table(subdata(), input$criteria, input$summaryby),
-    sanitize.text.function = function(x) x)
+  output$baselineSummary <- renderUI(
+    baseline_html(baseline_table(subdata(), input$criteria, input$summaryby)))
 
-  output$indPlot <- renderPlotly(spaghetti_plot(subdata(), "Y", outcome_label(input$longout)))
-  output$plotProfile <- renderPlotly(profile_plot(subdata(), "Y", outcome_label(input$longout)))
+  output$indPlot <- renderPlotly(mean_plot(subdata(), "Y", outcome_label(input$longout)))
+  output$plotProfile <- renderPlotly(count_plot(subdata(), "Y"))
 
   modelFit <- reactive({
     validate(need(sum(table(droplevels(subdata()$RID)) >= 3) >= 10,
@@ -299,7 +290,7 @@ shinyServer(function(input, output, session) {
 
   adni_t <- reactive(seq(0, input$studyDuration, by = input$timeStepADNI))
 
-  output$modelFitSummary <- renderPrint(summary(modelFit()))
+  output$modelFitSummary <- renderPrint(print_lmer_summary(modelFit()))
 
   output$digglePlot <- renderPlotly({
     m1 <- modelFit()
@@ -353,6 +344,7 @@ shinyServer(function(input, output, session) {
       filter(n_distinct(RID) >= 10) %>%
       ungroup()
     validate(need(nrow(adni) > 0, "No follow-up data for the selected sample and outcome."))
+    check_min_n(adni)
     adni %>%
       mutate(
         Yr = factor(M / 12, levels = sort(unique(M / 12))),
@@ -362,9 +354,11 @@ shinyServer(function(input, output, session) {
 
   endpoint_level <- reactive(as.character(input$studyDurationMMRM))
 
-  output$baselineSummaryMMRM <- renderTable(
-    baseline_table(subdataMMRM(), input$criteriaMMRM, input$summarybyMMRM),
-    sanitize.text.function = function(x) x)
+  output$baselineSummaryMMRM <- renderUI(
+    baseline_html(baseline_table(subdataMMRM(), input$criteriaMMRM, input$summarybyMMRM)))
+
+  output$sampleNMMRM <- renderUI(sample_n_ui(subdataMMRM(), outcome_label(input$longoutMMRM),
+    input$studyDurationMMRM))
 
   modelFitMMRM <- reactive({
     dat <- subdataMMRM()
@@ -419,12 +413,12 @@ shinyServer(function(input, output, session) {
     C
   })
 
-  output$modelFitSummaryMMRM <- renderPrint(summary(modelFitMMRM()))
+  output$modelFitSummaryMMRM <- renderPrint(print_gls_summary(modelFitMMRM(), corMMRM(),
+    length(unique(subdataMMRM()$RID))))
 
-  output$indPlotMMRM <- renderPlotly(spaghetti_plot(subdataMMRM(), "Y.ch",
+  output$indPlotMMRM <- renderPlotly(mean_plot(subdataMMRM(), "Y.ch",
     paste(outcome_label(input$longoutMMRM), "change from baseline")))
-  output$plotProfileMMRM <- renderPlotly(profile_plot(subdataMMRM(), "Y.ch",
-    paste(outcome_label(input$longoutMMRM), "change from baseline")))
+  output$plotProfileMMRM <- renderPlotly(count_plot(subdataMMRM(), "Y.ch"))
 
   output$digglePlotMMRM <- renderPlotly({
     C <- corMMRM()

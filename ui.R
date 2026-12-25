@@ -174,7 +174,7 @@ shinyUI(dashboardPage(skin = 'blue',
                 inline = T))
             ),
             fluidRow(
-              column(12, tableOutput("baselineSummary"))
+              column(12, uiOutput("baselineSummary"))
             )
           ),
           ## covariate options ----
@@ -194,7 +194,7 @@ shinyUI(dashboardPage(skin = 'blue',
             )
           ),
           ## Plots of pilot data ----
-          box(status = 'success', title='Plots of pilot data', solidHeader = T,width = 12,
+          box(status = 'success', title='Pilot data by visit', solidHeader = T,width = 12,
             fluidRow(
               column(6, plotlyOutput("indPlot")),
               column(6, plotlyOutput("plotProfile"))
@@ -256,7 +256,7 @@ shinyUI(dashboardPage(skin = 'blue',
                 inline = T))
             ),
             fluidRow(
-              column(12, tableOutput("baselineSummaryMMRM"))
+              column(12, uiOutput("baselineSummaryMMRM"))
             )
           ),
           ## Covariate Options ----
@@ -280,7 +280,7 @@ shinyUI(dashboardPage(skin = 'blue',
             )
           ),
           ## Plots of pilot data ----
-          box(status = 'success', title='Plots of pilot data', solidHeader = T,width = 12,
+          box(status = 'success', title='Pilot data by visit', solidHeader = T,width = 12,
             fluidRow(
               column(6, plotlyOutput("indPlotMMRM")),
               column(6, plotlyOutput("plotProfileMMRM"))
