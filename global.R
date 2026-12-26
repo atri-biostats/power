@@ -1,9 +1,7 @@
 library(shiny)
-library(shinydashboard)
+library(bslib)
 library(shinyjs)
-library(shinyalert)
 library(shinyMatrix)
-library(shinyWidgets)
 library(plotly)
 library(ggplot2)
 library(dplyr)
@@ -13,10 +11,17 @@ library(nlme)
 
 # ADNI data ----
 # Built offline from ADNIMERGE2 by data-raw/build_adni.R. The path can be
-# overridden with the POWER_ADNI_DATA environment variable.
-# Provides `adni` (long format: one row per participant x outcome x visit),
-# `adniDate` and `adniSource`.
-load(Sys.getenv("POWER_ADNI_DATA", "adni.rdata"))
+# overridden with the POWER_ADNI_DATA environment variable. Provides `adni`
+# (long format: one row per participant x outcome x visit), `adniDate` and
+# `adniSource`. Without it the app runs with the ADNI tabs disabled.
+adni_path <- Sys.getenv("POWER_ADNI_DATA", "adni.rdata")
+adni_available <- file.exists(adni_path)
+if (adni_available) load(adni_path) else {
+  adni <- NULL; adniDate <- NA; adniSource <- "ADNI data not loaded"
+}
+
+# Milliseconds to wait after the last criteria change before refitting
+adni_debounce_ms <- getOption("power.debounce", 500)
 
 # Labels ----
 methods <- c(
@@ -48,24 +53,77 @@ n_grid <- function(rng, len = 100) {
 safe_point <- function(expr) tryCatch(expr, error = function(e) NA_real_)
 
 curve_ss <- function(f, power_pct) {
+  force(f)  # surface validation messages instead of catching them per point
   N <- vapply(power_pct, function(p) safe_point(f(power = p / 100)$N), numeric(1))
   dat <- data.frame(N = N, power = power_pct)
   dat[is.finite(dat$N), ]
 }
 
 curve_pw <- function(f, Ns) {
+  force(f)
   pw <- vapply(Ns, function(n) safe_point(f(N = n)$power), numeric(1))
   dat <- data.frame(N = Ns, power = 100 * pw)
   dat[is.finite(dat$power), ]
 }
 
-power_curve_plot <- function(dat, title) {
+# Sample size curve with a band from the pilot uncertainty. `f_lo` and
+# `f_hi` use the ends of the 95% CI of the placebo change; either may be NULL
+# when that end of the interval is zero or of the opposite sign.
+curve_ss_ci <- function(f, f_lo, f_hi, power_pct) {
+  force(f); force(f_lo); force(f_hi)
+  est <- function(g) if (is.null(g)) rep(NA_real_, length(power_pct)) else
+    vapply(power_pct, function(p) safe_point(g(power = p / 100)$N), numeric(1))
+  N <- est(f); a <- est(f_lo); b <- est(f_hi)
+  dat <- data.frame(power = power_pct, N = N,
+    N_lower = suppressWarnings(pmin(a, b)), N_upper = suppressWarnings(pmax(a, b)))
+  if (is.null(f_lo) || is.null(f_hi)) dat$N_upper <- NA
+  dat[is.finite(dat$N), ]
+}
+
+power_curve_plot <- function(dat, title = NULL) {
   validate(need(nrow(dat) > 0,
     "longpower could not compute any point on this curve. Check the inputs."))
-  plot_ly(data = dat, x = ~N, y = ~power, type = "scatter", mode = "lines") %>%
-    layout(title = title,
-      xaxis = list(title = "Total sample size (N)"),
+  p <- plot_ly()
+  if (all(c("N_lower", "N_upper") %in% names(dat))) {
+    band <- dat[is.finite(dat$N_lower) & is.finite(dat$N_upper), ]
+    if (nrow(band) > 1) {
+      p <- p %>% add_trace(x = c(band$N_lower, rev(band$N_upper)),
+        y = c(band$power, rev(band$power)), type = "scatter", mode = "lines",
+        fill = "toself", fillcolor = "rgba(153,0,0,0.15)",
+        line = list(color = "transparent"), hoverinfo = "skip",
+        name = "95% CI of pilot estimate")
+    }
+  }
+  p %>%
+    add_trace(data = dat, x = ~N, y = ~power, type = "scatter", mode = "lines",
+      line = list(color = "#990000"), name = "Estimate",
+      hovertemplate = "N = %{x:.0f}<br>Power = %{y:.0f}%<extra></extra>") %>%
+    layout(title = title, showlegend = FALSE,
+      xaxis = list(title = "Total sample size, both groups (N)", rangemode = "tozero"),
       yaxis = list(title = "Power (%)"))
+}
+
+# Total N for a given power (proportion), rounded up
+n_for_power <- function(f, power) {
+  force(f)
+  N <- safe_point(f(power = power)$N)
+  if (is.finite(N)) ceiling(N) else NA_real_
+}
+
+# Group sizes for a total N and allocation ratio lambda = n1/n2, each rounded up
+group_sizes <- function(N, lambda = 1) {
+  if (!is.finite(N)) return(c(NA_real_, NA_real_))
+  ceiling(c(N * lambda / (1 + lambda), N / (1 + lambda)) - 1e-8)
+}
+
+fmt_N <- function(N) ifelse(is.finite(N), format(N, big.mark = ","), "not available")
+
+n_range_text <- function(f_lo, f_hi, power) {
+  force(f_lo); force(f_hi)
+  if (is.null(f_lo) || is.null(f_hi)) return("95% CI: upper limit unbounded")
+  r <- sort(c(n_for_power(f_lo, power), n_for_power(f_hi, power)))
+  if (length(r) < 2) return("95% CI: not available")
+  paste0("Total N 95% CI: ", fmt_N(r[1]), " to ", fmt_N(r[2]))
 }
 
 # Two-column summary table; NULL entries are dropped
@@ -76,28 +134,98 @@ summary_table <- function(...) {
     row.names = NULL)
 }
 
-# Linear mixed model (slope) calculations ----
-# Returns list(N = total sample size, power = power) for one design point.
-lmm_calc <- function(method, delta, t, R, sig2.i, sig2.s, cov.s.i, sig2.e,
-  lambda = 1, sig.level, alternative, N = NULL, power = NULL) {
-  if (method == "diggle") {
-    # Equal allocation; n is per group
-    fit <- diggle.linear.power(n = if (!is.null(N)) N / 2, delta = delta, t = t,
-      R = R, sig.level = sig.level, power = power, alternative = alternative)
-  } else if (method == "liuliang") {
-    nt <- length(t)
-    u <- list(u1 = t, u2 = rep(0, nt))
-    v <- list(v1 = cbind(1, 1, t), v2 = cbind(1, 0, t))
-    fit <- liu.liang.linear.power(N = N, delta = delta, u = u, v = v, R = R,
-      sig.level = sig.level, power = power, alternative = alternative)
-  } else if (method == "edland") {
-    # n is group 1; lambda = n1/n2
-    fit <- edland.linear.power(n = if (!is.null(N)) N * lambda / (1 + lambda),
-      delta = delta, t = t, lambda = lambda, sig2.int = sig2.i, sig2.s = sig2.s,
-      sig.b0b1 = cov.s.i, sig2.e = sig2.e, sig.level = sig.level, power = power,
-      alternative = alternative)
+# Dropout ----
+# Retention at times t, from 1 at t0 to `last` at t_end. "linear" declines
+# linearly in time; "exponential" has a constant dropout hazard.
+retention_at <- function(t, last, shape = c("linear", "exponential"),
+  t0 = t[1], t_end = t[length(t)]) {
+  shape <- match.arg(shape)
+  if (t_end <= t0) return(rep(1, length(t)))
+  s <- (t - t0) / (t_end - t0)
+  if (shape == "linear") 1 - (1 - last) * s else last^s
+}
+
+# R code text ----
+fmt_arg <- function(x) {
+  num <- function(v) paste(signif(v, 6), collapse = ", ")
+  if (inherits(x, "rcode")) {
+    unclass(x)
+  } else if (is.list(x)) {
+    paste0("list(", paste(names(x), "=", vapply(x, fmt_arg, ""), collapse = ", "), ")")
+  } else if (is.matrix(x)) {
+    sprintf("matrix(c(%s), nrow = %d)", num(x), nrow(x))
+  } else if (is.character(x)) {
+    paste0('"', x, '"')
+  } else if (length(x) > 1) {
+    paste0("c(", num(x), ")")
+  } else {
+    num(x)
   }
-  list(N = fit$N, power = fit$power)
+}
+
+call_text <- function(fun, args) {
+  args <- Filter(Negate(is.null), args)
+  paste0("library(longpower)\n", fun, "(\n",
+    paste0("  ", names(args), " = ", vapply(args, fmt_arg, ""), collapse = ",\n"), "\n)")
+}
+
+# Linear mixed model (slope) calculations ----
+# Marginal covariance implied by the random intercept and slope model
+lmm_R <- function(t, sig2.i, sig2.s, cov.s.i, sig2.e) {
+  sig2.i + outer(t, t) * sig2.s + outer(t, t, "+") * cov.s.i + diag(sig2.e, length(t))
+}
+
+# The longpower function and arguments for one design, apart from the
+# sample size and power. `retention` gives retention at each time (Edland
+# only); it is converted to the last-visit pattern p.
+lmm_spec <- function(method, delta, t, sig2.i, sig2.s, cov.s.i, sig2.e,
+  lambda = 1, retention = NULL, sig.level, alternative) {
+  p <- if (!is.null(retention)) retention.to.pattern(retention)
+  common <- list(delta = delta, sig.level = sig.level, alternative = alternative)
+  R <- lmm_R(t, sig2.i, sig2.s, cov.s.i, sig2.e)
+  switch(method,
+    diggle = list(fun = "diggle.linear.power",
+      # Equal allocation; n is per group
+      args = c(list(t = t, R = R), common), n_arg = "n", n_from_N = function(N) N / 2),
+    liuliang = list(fun = "liu.liang.linear.power",
+      args = c(list(u = list(u1 = t, u2 = rep(0, length(t))),
+        v = list(v1 = cbind(1, 1, t), v2 = cbind(1, 0, t)), R = R), common),
+      n_arg = "N", n_from_N = identity),
+    edland = list(fun = "edland.linear.power",
+      # n is group 1; lambda = n1/n2
+      args = c(list(t = t, lambda = lambda, sig2.int = sig2.i, sig2.s = sig2.s,
+        sig.b0b1 = cov.s.i, sig2.e = sig2.e, p = p), common),
+      n_arg = "n", n_from_N = function(N) N * lambda / (1 + lambda),
+      code_args = list(p = if (!is.null(retention))
+        structure(paste0("retention.to.pattern(", fmt_arg(retention), ")"), class = "rcode"))))
+}
+
+# Returns a function(N = NULL, power = NULL) giving list(N = total, power)
+lmm_fun <- function(spec) {
+  force(spec)
+  fun <- get(spec$fun, envir = asNamespace("longpower"))
+  function(N = NULL, power = NULL) {
+    a <- spec$args
+    a[[spec$n_arg]] <- if (!is.null(N)) spec$n_from_N(N)
+    a$power <- power
+    fit <- do.call(fun, a)
+    list(N = fit$N, power = fit$power)
+  }
+}
+
+lmm_code <- function(spec, power = 0.8) {
+  a <- spec$args
+  for (nm in names(spec$code_args)) a[[nm]] <- spec$code_args[[nm]]
+  call_text(spec$fun, c(a, list(power = power)))
+}
+
+mmrm_fun <- function(fun, args) {
+  force(args)  # read now so a calling reactive depends on the design inputs
+  f <- get(fun, envir = asNamespace("longpower"))
+  function(N = NULL, power = NULL) {
+    fit <- do.call(f, c(args, list(N = N, power = power)))
+    list(N = fit$N, power = fit$power)
+  }
 }
 
 describe_lmm <- function(method) {
@@ -110,8 +238,8 @@ describe_lmm <- function(method) {
       longpower package vignette for details.",
     edland = "Sample size/power for the difference in mean slopes from a linear
       mixed model with random intercepts and slopes, allowing unequal allocation
-      (lambda = n1/n2). With complete follow-up only the slope and residual
-      variances affect the result. See Edland (2009) for details.")
+      (lambda = n1/n2) and dropout. With complete follow-up only the slope and
+      residual variances affect the result. See Edland (2009) for details.")
 }
 
 # ADNI helpers ----
@@ -150,7 +278,7 @@ rng_of <- function(x, digits = 0) {
     ceiling(max(x, na.rm = TRUE) * 10^digits) / 10^digits)
 }
 
-local({
+if (adni_available) local({
   b <- adni[!duplicated(adni$RID), ]
   adni_ranges <<- list(
     AGE = rng_of(b$AGE),
@@ -165,8 +293,19 @@ local({
   )
 })
 
-adni_dx_levels <- levels(adni$DX.bl)
-adni_amy_levels <- levels(adni$AMYSTAT.bl)
+adni_dx_levels <- if (adni_available) levels(adni$DX.bl)
+adni_amy_levels <- if (adni_available) levels(adni$AMYSTAT.bl)
+
+# Population presets: rough approximations of recent trial criteria, using
+# the measures available here. Criteria not listed are reset to the full range.
+adni_presets <- list(
+  "All participants" = list(),
+  "Preclinical AD (A4-like): CN, elevated amyloid, age 65-85, MMSE 25-30" =
+    list(dx = "CN", amy = "Elevated", AGE = c(65, 85), MMSE.bl = c(25, 30)),
+  "Early AD (Clarity AD-like): MCI or dementia, elevated amyloid, age 50-90, MMSE 22-30" =
+    list(dx = c("MCI", "DEM"), amy = "Elevated", AGE = c(50, 90), MMSE.bl = c(22, 30)),
+  "MCI with elevated amyloid" = list(dx = "MCI", amy = "Elevated")
+)
 
 # Keep x within rng. If the slider still covers the full data range the
 # criterion is inactive and participants with missing values are kept;
@@ -211,7 +350,7 @@ adni_pilot <- function(data, outcome) {
   validate(need(nrow(data) > 0, "No follow-up data for the selected sample and outcome."))
   data$Y <- data$AVAL
   data$RID <- factor(data$RID)
-  data
+  droplevels(data)
 }
 
 # Disclosure control ----
@@ -396,51 +535,6 @@ full_cor <- function(cs, K) {
 
 check_retention <- function(r) {
   all(is.finite(r)) && all(r > 0 & r <= 1) && all(diff(r) <= 0)
-}
-
-# ADNI tab UI pieces, shared by the slope tab (sfx = "") and MMRM tab ("MMRM")
-adni_criteria_boxes <- function(sfx) {
-  id <- function(x) paste0(x, sfx)
-  list(
-    fluidRow(
-      box(status = "danger", title = "Baseline selections", solidHeader = TRUE, width = 12,
-        multiInput(id("criteria"), "Inc/Exc criteria",
-          choiceNames = names(adni_criteria), choiceValues = unname(adni_criteria),
-          selected = unname(adni_criteria),
-          options = list(enable_search = TRUE,
-            non_selected_header = "Choose to select:",
-            selected_header = "You have selected:")))
-    ),
-    fluidRow(
-      box(status = "danger", title = "Inclusion/Exclusion criteria", solidHeader = TRUE, width = 12,
-        uiOutput(id("sampleN")),
-        helpText("A criterion is applied only when it is selected above and its slider is
-          narrowed. Participants missing a measure are excluded once its range is narrowed."),
-        fluidRow(
-          column(3, uiOutput(id("selectAge"))),
-          column(3, checkboxGroupInput(id("APOE4"), "APOE4 status",
-            choices = c("Positive", "Negative"), selected = c("Positive", "Negative"))),
-          column(3, uiOutput(id("selectDx"))),
-          column(3, uiOutput(id("selectDuration")))
-        ),
-        fluidRow(
-          column(4, uiOutput(id("selectAmy"))),
-          column(4, uiOutput(id("selectCL"))),
-          column(4, uiOutput(id("selectPtau217")))
-        ),
-        fluidRow(
-          column(4, uiOutput(id("selectAbeta"))),
-          column(4, uiOutput(id("selectPtau"))),
-          column(4, uiOutput(id("selectRatio")))
-        ),
-        fluidRow(
-          column(4, uiOutput(id("selectMMSE"))),
-          column(4, uiOutput(id("selectCDRSB"))),
-          column(4, uiOutput(id("selectLogMem")))
-        )
-      )
-    )
-  )
 }
 
 # Baseline table as HTML with its disclosure note
