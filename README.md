@@ -1,48 +1,52 @@
-# Power/Sample Size App for AD Clinical Trials
+# Power and sample size for longitudinal studies
 
-# Study designs/app sections:
+A Shiny app for sample size and power calculations for two-group comparisons of a
+continuous longitudinal outcome, using the
+[longpower](https://CRAN.R-project.org/package=longpower) package (Iddi and Donohue,
+2022, [The R Journal](https://journal.r-project.org/articles/RJ-2022-022/)).
 
-- MMRM (basic)
-- MMRM with ADNI-based pilot estimate generator 
+The app has two parts:
 
-# Inputs (basic): (allow range slider for one?)
+- **Your pilot estimates.** Linear mixed models of rate of change (Liu and Liang,
+  Diggle et al, Edland) and mixed models of repeated measures (MMRM), with pilot
+  parameters entered by the user.
+- **ADNI pilot estimates.** The same methods with pilot parameters estimated from
+  ADNI for a population chosen by inclusion/exclusion criteria or a preset. The
+  power curve shows a band for the uncertainty in the estimated placebo change.
 
-- n number of observations (per group)
-- delta true difference in means
-- ...
+Every tab shows the sample size for 80% and 90% power, the longpower call that
+reproduces it, and a CSV download of the curve.
 
-# Inputs (ADNI pilot generator): 
+## Running the app
 
-- inc/exc criteria
-- outcome
-- duration
-- ...
+```r
+renv::restore()   # once, installs the package versions in renv.lock
+shiny::runApp()
+```
 
-# Outputs:
+Without ADNI data the app runs with the ADNI tabs disabled.
 
-- plot with omitted input on y-axis and range input on the x-axis
-- some text summary
+## ADNI data
 
-## Two tabs or two separate apps
-- Basic interface to longpower::mmpower.mmrm (assuming user already know all pilot parameters.
-- Use ADNIMERGE::adnimerge to generate pilot estimates
-  - Challenge: mismatch ADNI followup and new trial design followup schedule
-    - Pilot models should use continuous-time where possible. Most natural way to extrapolate (with limitations, e.g. learning effects [clear caveat])
-    - Random slope models?
-    - gls correlation structure CAR; heterogeneous variance?
-- Duration of followup?
-  - The new trial design has to limited to available followup in ADNI?
-  - Maybe warning where extrapolating off of ADNI support?
-- At any rate, we should read out some summary of pilot model fit
-- Inc/Exc criteria:
-  - Age ranges, APOE4, AV45 range, ABETA range, Tau,  Tau/Abeta (Roche Elecsys platform)
-  - Baseline Dx, MMSE range, CDR-G, CDR-SB, Logical Memory (LDELTOTAL)
-  - Shiny double slider
-- Covariate options:
-  - Age, gender, education, eth, race, apoe4, AV45
-- Outcome options:
-  - FDG PET, AV45 PET, ADAS11, ADAS13, MMSE, CDRSB, mPACCtrailsB
-- Automated model checking (enough observations, residuals)
-- Imputation?
-- Describe/present/plot ADNI sample used; and model fit
-- ADNI-based estimates of attrition 
+The ADNI tabs use `adni.rdata`, built from the
+[ADNIMERGE2](https://adni.loni.usc.edu) package, which requires ADNI data access:
+
+```sh
+Rscript data-raw/build_adni.R
+```
+
+`adni.rdata` contains participant-level data and is excluded from git. Set the
+`POWER_ADNI_DATA` environment variable to load it from another path. The app shows
+only aggregates: visit means and counts, summaries with counts below 10
+suppressed, and no estimation for samples of fewer than 10 participants
+(`adni_min_n` in `global.R`).
+
+## Code layout
+
+- `global.R`: packages, data, and helpers for curves, dropout, code text, and
+  disclosure control.
+- `R/`: Shiny modules, one per tab (`mod_lmm.R`, `mod_mmrm.R`, `mod_adni_slope.R`,
+  `mod_adni_mmrm.R`) plus the shared ADNI criteria module.
+- `ui.R`, `server.R`: assemble the modules.
+- `tests/`: `Rscript tests/testthat.R` runs the tests. ADNI tests are skipped
+  when `adni.rdata` is absent.
