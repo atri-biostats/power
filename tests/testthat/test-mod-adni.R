@@ -77,7 +77,7 @@ test_that("ADNI outputs show only aggregates", {
     expect_false(any(grepl("ange|Min|Max", baseline_table(pilot(), unname(adni_criteria), "DX.bl")$Statistic)))
     expect_true(min(visit_summary(pilot(), "Y")$n) >= adni_min_n)
     expect_false(any(grepl("Scaled residuals|Max", output$modelFit)))
-    expect_true(renders(output$meanPlot) && renders(output$countPlot) && renders(output$baseline))
+    expect_true(renders(output$meanPlot) && renders(output$baseline))
   })
 })
 

@@ -42,9 +42,7 @@ adni_slope_ui <- function(id) {
     headline_boxes(ns,
       value_box("Placebo slope per year", textOutput(ns("beta")), textOutput(ns("betaCI")))),
     curve_card(ns),
-    layout_column_wrap(width = "320px",
-      card(card_header("Mean by visit"), plotlyOutput(ns("meanPlot"))),
-      card(card_header("Participants by visit"), plotlyOutput(ns("countPlot")))),
+    card(card_header("Mean by visit"), plotlyOutput(ns("meanPlot"))),
     adni_results_tabs(ns)
   )
 }
@@ -128,7 +126,6 @@ adni_slope_server <- function(id) moduleServer(id, function(input, output, sessi
 
   output$sampleN <- renderUI(sample_n_ui(pilot(), outcome_label(input$outcome), sel$duration()))
   output$meanPlot <- renderPlotly(mean_plot(pilot(), "Y", outcome_label(input$outcome)))
-  output$countPlot <- renderPlotly(count_plot(pilot(), "Y"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(), sel$criteria(), input$summaryby)))
   output$modelFit <- renderPrint(print_lmer_summary(fit()))
 

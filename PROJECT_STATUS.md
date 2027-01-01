@@ -13,7 +13,8 @@ Add an A4/LEARN preclinical pilot-data section parallel to ADNI, move marginal r
 - Commit `639f113`: mmrm adapter, ADNI migration, A4/LEARN builder and pages, tests, docs.
 - Commit `ba77fc9`: phase from the visit dictionary, LEARN later follow-up without solanezumab, heterogeneous Toeplitz option, real-data build and tests.
 - Commit `0a00d99`: plasma p-tau217 filters across A4 and LEARN and an A4 plot fix.
-- Follow-up commit: Roche plasma Aβ42/Aβ40, GFAP and NfL filters; the `biomarker_pTau217` assay labelled Lilly MSD (pilot file schema 3).
+- Commit `041cef8`: Roche plasma Aβ42/Aβ40, GFAP and NfL filters; the `biomarker_pTau217` assay labelled Lilly MSD (pilot file schema 3).
+- Follow-up commit: on all four study pages, participant counts by visit now print along the bottom of the observed-mean plot, replacing the separate bar chart (`count_plot()` removed).
 - Deployment record: `rsconnect/shinyapps.io/atrihub/power.dcf` has account `atrihub`, app ID 2791729, URL https://atrihub.shinyapps.io/power/. It is gitignored and left unchanged. Hosted build outcome not inspected.
 
 ## Changed and new files
@@ -56,7 +57,7 @@ Add an A4/LEARN preclinical pilot-data section parallel to ADNI, move marginal r
 
 ## Checks run
 
-- `Rscript tests/testthat.R`: FAIL 0 | WARN 0 | SKIP 0 | PASS 175, both with the synthetic A4/LEARN fixture and with the real `a4learn.rdata` (`POWER_A4LEARN_DATA`), using real `adni.rdata`. Availability is covered with none, ADNI only, A4/LEARN only, both, and malformed files. Every covariance structure, including Toeplitz, is fit on both studies.
+- `Rscript tests/testthat.R`: FAIL 0 | WARN 0 | SKIP 0 | PASS 174, both with the synthetic A4/LEARN fixture and with the real `a4learn.rdata` (`POWER_A4LEARN_DATA`), using real `adni.rdata`. Availability is covered with none, ADNI only, A4/LEARN only, both, and malformed files. Every covariance structure, including Toeplitz, is fit on both studies.
 - `Rscript data-raw/build_a4learn.R` ran on A4LEARN (exit 0). All four outcome codes were found. All five plasma markers have at least 10 baseline values in each cohort, and the median Aβ42/Aβ40 is on the expected scale (between 0.02 and 0.3). Aggregate accounting is in `output/a4learn_build_report.txt`, whose tables show as placeholders under the local print mask.
 - GLS and mmrm agreement on real ADNI (`validation/compare_gls_mmrm.R`; 256 scenarios: 4 presets × 4 outcomes × 2 durations × 4 structures × ±age): see below.
 - Browser with the synthetic fixture: all five plasma sliders render with the stored labels and steps, with no server errors. The server log showed the A4 mean-change plot failing in plotly, because the visit-time column was a one-dimensional array; this was also present in the earlier pass. Fixed, with a test that builds the plots through plotly. The real-data pages were not viewed, because they show data-derived output.

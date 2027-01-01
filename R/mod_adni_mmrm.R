@@ -27,9 +27,7 @@ adni_mmrm_ui <- function(id) {
     headline_boxes(ns,
       value_box("Placebo change at end of study", textOutput(ns("change")), textOutput(ns("changeCI")))),
     curve_card(ns),
-    layout_column_wrap(width = "320px",
-      card(card_header("Mean change from baseline by visit"), plotlyOutput(ns("meanPlot"))),
-      card(card_header("Participants by visit"), plotlyOutput(ns("countPlot")))),
+    card(card_header("Mean change from baseline by visit"), plotlyOutput(ns("meanPlot"))),
     adni_results_tabs(ns)
   )
 }
@@ -124,7 +122,6 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
   output$sampleN <- renderUI(sample_n_ui(pilot(), outcome_label(input$outcome), sel$duration()))
   output$meanPlot <- renderPlotly(mean_plot(pilot(), "Y.ch",
     paste(outcome_label(input$outcome), "change")))
-  output$countPlot <- renderPlotly(count_plot(pilot(), "Y.ch"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(), sel$criteria(), input$summaryby)))
   output$modelFit <- renderPrint(print_mmrm_summary(fit()))
 

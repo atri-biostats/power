@@ -33,9 +33,7 @@ a4_mmrm_ui <- function(id) {
     headline_boxes(ns,
       value_box("Untreated change at last visit", textOutput(ns("change")), textOutput(ns("changeCI")))),
     curve_card(ns),
-    layout_column_wrap(width = "320px",
-      card(card_header("Observed mean change from baseline by visit"), plotlyOutput(ns("meanPlot"))),
-      card(card_header("Participants by visit (observed)"), plotlyOutput(ns("countPlot")))),
+    card(card_header("Observed mean change from baseline by visit"), plotlyOutput(ns("meanPlot"))),
     a4_results_tabs(ns)
   )
 }
@@ -121,7 +119,6 @@ a4_mmrm_server <- function(id) moduleServer(id, function(input, output, session)
     attr(pilot(), "counts"), model_n = fit()$n_id, last_visit = tail(visit_years(), 1)))
   output$meanPlot <- renderPlotly(mean_plot(pilot(), "Y.ch",
     paste(a4_outcome_label(input$outcome), "change")))
-  output$countPlot <- renderPlotly(count_plot(pilot(), "Y.ch"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(),
     c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", a4_markers, "cohort", "arm"), input$summaryby, a4_criteria)))
   output$modelFit <- renderPrint(print_mmrm_summary(fit()))

@@ -46,9 +46,7 @@ a4_slope_ui <- function(id) {
     headline_boxes(ns,
       value_box("Untreated slope per year", textOutput(ns("beta")), textOutput(ns("betaCI")))),
     curve_card(ns),
-    layout_column_wrap(width = "320px",
-      card(card_header("Observed mean by visit"), plotlyOutput(ns("meanPlot"))),
-      card(card_header("Participants by visit"), plotlyOutput(ns("countPlot")))),
+    card(card_header("Observed mean by visit"), plotlyOutput(ns("meanPlot"))),
     a4_results_tabs(ns)
   )
 }
@@ -133,7 +131,6 @@ a4_slope_server <- function(id) moduleServer(id, function(input, output, session
   output$selection <- renderUI(a4_selection_ui(sel$crit(), a4_outcome_label(input$outcome),
     attr(pilot(), "counts"), model_n = lme4::ngrps(fit())[[1]]))
   output$meanPlot <- renderPlotly(mean_plot(pilot(), "Y", a4_outcome_label(input$outcome)))
-  output$countPlot <- renderPlotly(count_plot(pilot(), "Y"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(),
     c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", a4_markers, "cohort", "arm"), input$summaryby, a4_criteria)))
   output$modelFit <- renderPrint(print_lmer_summary(fit()))

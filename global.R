@@ -466,29 +466,29 @@ small_visit_note <- function(dat, y) {
     " participants are not shown.") else ""
 }
 
+# Observed mean and 95% CI by visit, with the number of participants with
+# data at each visit printed along the bottom of the panel. Visits with fewer
+# than adni_min_n participants are dropped by visit_summary().
 mean_plot <- function(dat, y, ylab) {
   vs <- visit_summary(dat, y)
   validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
-  p <- ggplot(vs, aes(x = Years, y = mean,
-      text = paste0("Year ", Years, "<br>Mean ", round(mean, 2),
-        " (95% CI ", round(lower, 2), " to ", round(upper, 2), ")<br>n = ", n))) +
+  lo <- min(vs$lower); hi <- max(vs$upper)
+  pad <- if (hi > lo) 0.12 * (hi - lo) else 0.5
+  vs$tip <- paste0("Year ", vs$Years, "<br>Mean ", round(vs$mean, 2),
+    " (95% CI ", round(vs$lower, 2), " to ", round(vs$upper, 2), ")<br>n = ", vs$n)
+  counts <- transform(vs, mean = lo - pad, tip = paste0("Year ", Years, "<br>n = ", n))
+  p <- ggplot(vs, aes(x = Years, y = mean, text = tip)) +
     geom_ribbon(aes(ymin = lower, ymax = upper, group = 1), alpha = 0.2) +
-    geom_line(aes(group = 1)) + geom_point() + theme_bw() +
+    geom_line(aes(group = 1)) + geom_point() +
+    geom_text(data = counts, aes(label = n), size = 3, colour = "grey30") +
+    theme_bw() +
     xlab("Years from baseline") + ylab(paste(ylab, "(mean, 95% CI)"))
+  note <- trimws(paste("Numbers along the bottom: participants with data at each visit.",
+    small_visit_note(dat, y)))
   ggplotly(p, tooltip = "text") %>%
-    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
-      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
-}
-
-count_plot <- function(dat, y) {
-  vs <- visit_summary(dat, y)
-  validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
-  p <- ggplot(vs, aes(x = Years, y = n, text = paste0("Year ", Years, "<br>n = ", n))) +
-    geom_col(width = 0.35) + theme_bw() +
-    xlab("Years from baseline") + ylab("Participants with data")
-  ggplotly(p, tooltip = "text") %>%
-    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
-      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
+    layout(margin = list(b = 100), annotations = list(text = note, showarrow = FALSE,
+      x = 0, y = -0.3, xref = "paper", yref = "paper", xanchor = "left",
+      font = list(size = 11)))
 }
 
 # Baseline summary of the selected sample, one row per participant.

@@ -90,7 +90,6 @@ test_that("change data exclude baseline responses and sparse visits", {
   expect_true(is.numeric(cd$vyears) && is.null(dim(cd$vyears)))
   for (y in c("Y.ch")) {
     expect_true(renders(plotly::plotly_build(mean_plot(cd, y, "PACC"))))
-    expect_true(renders(plotly::plotly_build(count_plot(cd, y))))
   }
 })
 
