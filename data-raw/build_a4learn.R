@@ -9,11 +9,10 @@
 #   Rscript data-raw/build_a4learn.R --codebook      # step 1: aggregate codebook only
 #   Rscript data-raw/build_a4learn.R [output file]   # step 2: build (default a4learn.rdata)
 #
-# Step 1 writes output/a4learn_codebook.txt: the coded values of EPOCH,
-# SUBSTUDY, TX, AVISIT and QSTESTCD with counts (cells under 10 suppressed).
-# Review it and confirm `epoch_phase` and `outcome_codes` below before step 2.
-# Step 2 stops with a message if it meets a coded value that is not mapped,
-# rather than guessing.
+# Step 1 (optional) writes output/a4learn_codebook.txt: the coded values of
+# EPOCH, SUBSTUDY, TX, AVISIT and QSTESTCD with counts (cells under 10
+# suppressed). Step 2 stops with a message if it meets a visit group or visit
+# code that is not mapped, rather than guessing.
 #
 # The output holds participant-level data and is gitignored. Do not commit it.
 # Nothing about individual participants is printed. Aggregate exclusion
@@ -22,7 +21,8 @@
 # Output objects (schema 1):
 #   a4learn         long data, one row per participant x outcome x visit:
 #                   id, cohort (A4/LEARN), arm (Placebo/Solanezumab/LEARN),
-#                   phase (original/extension), outcome, visit (AVISIT code),
+#                   phase (original/extension, from visits_datadic),
+#                   outcome, visit (AVISIT code),
 #                   weeks (ADURW), years (weeks * 7 / 365.25), nominal_years
 #                   (median years of that cohort/outcome/visit), value (raw
 #                   score), value_bl (outcome-specific baseline), change,
@@ -50,27 +50,35 @@ check <- function(ok, msg) if (!isTRUE(ok)) stop(msg, call. = FALSE)
 num <- function(x) suppressWarnings(as.numeric(as.character(x)))
 chr <- function(x) trimws(as.character(x))
 
-# Configuration: confirm against output/a4learn_codebook.txt ----
-# EPOCH value -> phase. "original" is the A4 double-blind period and the
-# corresponding LEARN follow-up; "extension" is the A4 open-label extension.
-# A value mapped to NA is dropped (e.g. screening). Every EPOCH value seen in
-# the selected cohorts must appear here.
-epoch_phase <- c(
-  "SCREENING" = NA,
-  "BLINDED TREATMENT" = "original",
-  "OPEN LABEL TREATMENT" = "extension"
+# Configuration ----
+# Phase comes from the package's visit dictionary (visits_datadic), keyed on
+# SUBSTUDY and the analysis visit code AVISIT. Its VISITGROUP splits every
+# scheduled visit into the A4 blinded period (A4 visit <= 66, or the LEARN
+# visit equivalent to it) and the open-label period (> 66, or the LEARN
+# equivalent). Screening and unscheduled groups are dropped, except that a
+# baseline-flagged row is always kept (CFI's baseline is a screening visit).
+visitgroup_phase <- c(
+  "Blinded Treatment / LEARN equivalent A4 visit <= 66" = "original",
+  "Open-label Treatment / LEARN equivalent A4 visit > 66" = "extension",
+  "Screening" = NA,
+  "Unscheduled" = NA
 )
-# LEARN rows whose EPOCH is not listed above take this phase. LEARN had no
-# treatment, so its whole observational follow-up is treated as "original"
-# unless the codebook shows a separate LEARN extension epoch.
-learn_default_phase <- "original"
-# App outcome -> ADQS QSTESTCD. Outcomes absent from ADQS are skipped with a
-# note in the report.
-outcome_codes <- c(PACC = "PACC", CDRSB = "CDRSB", MMSE = "MMSE", CFI = "CFITOTAL")
+# App outcome -> candidate ADQS QSTESTCD values, first present wins. Outcomes
+# with no code present are skipped with a note in the report.
+outcome_codes <- list(PACC = "PACC", CDRSB = "CDRSB", MMSE = c("MMSCORE", "MMSE"),
+  CFI = "CFITOTAL")
 
 subj <- g("SUBJINFO")
 adqs <- g("ADQS")
 cdr <- g("cdr")
+vis_env <- new.env()
+utils::data("visits_datadic", package = "A4LEARN", envir = vis_env)
+visits <- vis_env$visits_datadic
+unknown_group <- setdiff(unique(chr(visits$VISITGROUP)), names(visitgroup_phase))
+check(!length(unknown_group), paste0("visits_datadic: VISITGROUP values not in visitgroup_phase: ",
+  paste(unknown_group, collapse = "; ")))
+visit_phase <- data.frame(cohort = chr(visits$SUBSTUDY), visit_num = num(visits$VISCODE),
+  phase = unname(visitgroup_phase[chr(visits$VISITGROUP)]))
 
 # Step 1: aggregate codebook ----
 if (codebook_only) {
@@ -89,7 +97,7 @@ if (codebook_only) {
   for (v in c("EPOCH", "QSTESTCD", "QSBLFL", "ANL01FL", "ANL02FL")) {
     if (v %in% names(adqs)) { cat("\nADQS", v, "\n"); print(tab(adqs, v), row.names = FALSE) }
   }
-  sel <- adqs[chr(adqs$QSTESTCD) %in% outcome_codes, ]
+  sel <- adqs[chr(adqs$QSTESTCD) %in% unlist(outcome_codes), ]
   cat("\nADQS AVISIT of baseline-flagged rows, by QSTESTCD\n")
   b <- sel[chr(sel$QSBLFL) %in% "Y", ]
   print(tab(transform(b, SUBSTUDY = paste(SUBSTUDY, QSTESTCD)), "AVISIT"), row.names = FALSE)
@@ -144,24 +152,31 @@ ppl <- ppl %>% filter(cdr_global_bl %in% 0)
 count("Baseline global CDR = 0", ppl)
 
 # Outcomes ----
-present <- outcome_codes[outcome_codes %in% chr(adqs$QSTESTCD)]
+codes_seen <- unique(chr(adqs$QSTESTCD))
+present <- unlist(lapply(outcome_codes, function(cand) cand[cand %in% codes_seen][1]))
+present <- present[!is.na(present)]
 skipped <- setdiff(names(outcome_codes), names(present))
 check(length(present) > 0, "ADQS: none of the configured outcome codes were found.")
 qs <- adqs %>%
-  transmute(id = chr(BID), code = chr(QSTESTCD), epoch = chr(EPOCH), visit = chr(AVISIT),
+  transmute(id = chr(BID), code = chr(QSTESTCD), visit = chr(AVISIT), visit_num = num(AVISIT),
     weeks = num(ADURW), value = num(QSSTRESN), is_bl = chr(QSBLFL) %in% "Y",
     anl = chr(ANL01FL) %in% "Y") %>%
-  filter(code %in% present, id %in% ppl$id) %>%
-  left_join(select(ppl, id, cohort), by = "id")
-unmapped <- setdiff(unique(qs$epoch[qs$cohort == "A4" & !qs$is_bl]), names(epoch_phase))
-check(!length(unmapped), paste0("ADQS: A4 EPOCH values not in epoch_phase: ",
-  paste(unmapped, collapse = ", "), ". Review output/a4learn_codebook.txt."))
+  filter(code %in% present, id %in% ppl$id, nzchar(visit), !is.na(visit)) %>%
+  left_join(select(ppl, id, cohort), by = "id") %>%
+  left_join(visit_phase, by = c("cohort", "visit_num"))
+# Codes absent from the dictionary (e.g. LEARN analysis visits between its
+# scheduled ones) follow the dictionary's own rule by A4 visit number:
+# 6-66 original, 67-699 later follow-up, anything else dropped.
+by_rule <- is.na(qs$phase) & !(paste(qs$cohort, qs$visit_num) %in%
+  paste(visit_phase$cohort, visit_phase$visit_num))
+rule_codes <- sort(unique(paste(qs$cohort[by_rule], qs$visit[by_rule])))
+qs$phase[by_rule] <- ifelse(qs$visit_num[by_rule] >= 6 & qs$visit_num[by_rule] <= 66, "original",
+  ifelse(qs$visit_num[by_rule] >= 67 & qs$visit_num[by_rule] < 700, "extension", NA))
 qs <- qs %>%
   mutate(outcome = names(present)[match(code, present)],
-    phase = ifelse(epoch %in% names(epoch_phase), unname(epoch_phase[epoch]),
-      ifelse(cohort == "LEARN", learn_default_phase, NA_character_)),
     phase = ifelse(is_bl, "original", phase)) %>%
-  filter(!is.na(phase), !is.na(value), !is.na(weeks), nzchar(visit))
+  filter(!is.na(phase), !is.na(value), !is.na(weeks)) %>%
+  select(-visit_num)
 
 # Outcome-specific baseline: the row flagged QSBLFL == "Y" (PACC and CFI use
 # different baseline visits in the primary analysis).
@@ -212,8 +227,9 @@ a4learnSchema <- "1"
 a4learnRules <- c(
   "Participants: enrolled A4 modified ITT (MITTFL = 1) and all enrolled LEARN; screen failures excluded.",
   "Eligibility: baseline global CDR (cdr$CDGLOBAL, latest on or before time zero) equal to 0. Later progression is kept.",
-  "Outcomes: ADQS QSSTRESN (raw score) for PACC, CDR-SB, MMSE and CFI where present; baseline is the outcome's QSBLFL = Y row.",
-  "Phase: EPOCH mapped by epoch_phase in data-raw/build_a4learn.R; LEARN follow-up is 'original'.",
+  paste0("Outcomes: ADQS QSSTRESN (raw score), QSTESTCD ", paste(names(present), present, sep = " = ", collapse = ", "),
+    "; baseline is the outcome's QSBLFL = Y row (PACC AVISIT 006, CFI 001 in the primary analysis)."),
+  "Phase: visits_datadic VISITGROUP by SUBSTUDY and AVISIT. Original = A4 visit <= 66 or its LEARN equivalent; extension = later visits. Screening and unscheduled visits dropped except baseline rows. AVISIT codes not in the dictionary: 6-66 original, 67-699 extension, others dropped.",
   "Time: ADURW weeks from the outcome's baseline, years = weeks * 7 / 365.25; nominal time is the median per cohort, outcome and visit.",
   "Duplicates: one record per participant, outcome and visit (analysis flag, then earliest).",
   "APOE4: observed carrier status (APOEGNPRSNFLG); missing genotype stays missing.")
@@ -225,6 +241,8 @@ cat("Eligibility accounting (participants; cells under", min_cell, "suppressed)\
 print(transform(a4learnCounts, A4 = sup(A4), LEARN = sup(LEARN)), row.names = FALSE)
 cat("\nOutcomes skipped (code not in ADQS):", if (length(skipped)) paste(skipped, collapse = ", ") else "none", "\n")
 cat("Duplicate visit records resolved:", sup(n_dup), "\n")
+cat("AVISIT codes not in visits_datadic, phase by visit number:",
+  if (length(rule_codes)) paste(rule_codes, collapse = ", ") else "none", "\n")
 cat("\nParticipants with follow-up by outcome, cohort and phase\n")
 fu <- a4learn %>% filter(!is_bl) %>% group_by(outcome, cohort, phase) %>%
   summarise(participants = n_distinct(id), last_year_10plus = {

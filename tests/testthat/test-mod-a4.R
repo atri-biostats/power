@@ -19,9 +19,16 @@ test_that("population, treatment and phase rules select the intended records", {
   d <- a4_filter(a4learn, base_crit(population = "both"))
   expect_true(setequal(unique(as.character(d$cohort)), c("A4", "LEARN")))
   expect_false(any(d$arm == "Solanezumab"))
-  # Extension cannot leak in through original placebo assignment
+  # A4 extension cannot leak in through original placebo assignment
   d <- a4_filter(a4learn, base_crit(extension = TRUE))
   expect_true(all(d$phase == "original"))
+  d <- a4_filter(a4learn, base_crit(population = "both", extension = TRUE))
+  expect_true(all(d$phase == "original" | d$cohort == "LEARN"))
+  d <- a4_filter(a4learn, base_crit(population = "LEARN", extension = TRUE))
+  if (a4_has_extension) expect_true(any(d$phase == "extension"))
+  expect_identical(a4_extension_scope("A4", FALSE), "none")
+  expect_identical(a4_extension_scope("both", FALSE), "LEARN")
+  expect_identical(a4_extension_scope("both", TRUE), "both")
   d <- a4_filter(a4learn, base_crit(extension = TRUE, solanezumab = TRUE))
   expect_true(any(d$arm == "Solanezumab"))
   if (a4_has_extension) expect_true(any(d$phase == "extension"))

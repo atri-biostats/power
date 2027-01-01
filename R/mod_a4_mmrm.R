@@ -13,7 +13,9 @@ a4_mmrm_ui <- function(id) {
             checkboxGroupInput(ns("covariates"), "Covariates", choices = a4_covariates,
               inline = TRUE),
             radioButtons(ns("structure"), "Variance-covariance structure",
-              choices = setNames(names(varCov), varCov))))),
+              choices = setNames(names(varCov), varCov), selected = "toeplitz"),
+            helpText("Heterogeneous Toeplitz is the default, as in the A4 primary analysis",
+              "(fit there with nlme corARMA(p = visits - 1)).")))),
         accordion_panel("Trial assumptions",
           sliderInput(ns("pchange"), "Effect size (% slowing of untreated change)",
             min = 5, max = 100, value = 30),
@@ -52,8 +54,9 @@ a4_mmrm_server <- function(id) moduleServer(id, function(input, output, session)
     multi <- nlevels(d$visit) > 1
     if (multi) validate(need(sum(table(d$pid) >= 2) >= adni_min_n,
       "Too few participants have more than one follow-up visit to estimate correlations."))
-    if (multi && input$structure == "ar1") validate(need(equally_spaced(visit_years()),
-      paste("AR(1) assumes equally spaced visits, but the supported visits in this sample",
+    if (multi && input$structure %in% lag_structures) validate(need(equally_spaced(visit_years()),
+      paste(if (input$structure == "ar1") "AR(1)" else "Toeplitz",
+        "assumes equally spaced visits, but the supported visits in this sample",
         "are not. Choose the unstructured or compound symmetric structure.")))
     covs <- c(input$covariates, "Y.bl")
     # With solanezumab participants, visit-specific treatment terms keep the

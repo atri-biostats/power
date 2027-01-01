@@ -82,7 +82,8 @@ methods <- c(
 varCov <- c(
   exchangeable = "Compound symmetric, heterogeneous",
   general = "Unstructured, heterogeneous",
-  ar1 = "AR1, heterogeneous"
+  ar1 = "AR1, heterogeneous",
+  toeplitz = "Toeplitz, heterogeneous"
 )
 
 # Grids ----

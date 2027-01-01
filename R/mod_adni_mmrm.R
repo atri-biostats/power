@@ -53,9 +53,10 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
       paste("Too few participants have more than one follow-up visit to estimate the",
         "correlation between visits. Try a longer study duration (amyloid PET is",
         "acquired about every two years).")))
-    if (multi && input$structure == "ar1") validate(need(
+    if (multi && input$structure %in% lag_structures) validate(need(
       equally_spaced(as.numeric(levels(d$Yr))),
-      paste("AR(1) assumes equally spaced visits, but some visits in the selected sample",
+      paste(if (input$structure == "ar1") "AR(1)" else "Toeplitz",
+        "assumes equally spaced visits, but some visits in the selected sample",
         "had fewer than", adni_min_n, "participants and were dropped.",
         "Choose the unstructured or compound symmetric structure.")))
     res <- fit_pilot_mmrm(d, "Y.ch", c(input$covariates, "Y.bl"), "Yr", "RID",
@@ -129,7 +130,7 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
 
   output$describe <- renderUI({
     struct <- c(exchangeable = "compound symmetric", general = "unstructured",
-      ar1 = "AR(1)")[input$structure]
+      ar1 = "AR(1)", toeplitz = "Toeplitz")[input$structure]
     p(paste0("Sample size/power for a mixed model of repeated measures with ", struct,
       " correlation and visit-specific variances, estimated from the selected ADNI sample.",
       " See Lu, Luo, & Chen (2008) for parameter definitions and other details."))

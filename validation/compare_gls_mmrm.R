@@ -23,6 +23,9 @@ full_cor <- function(cs, K) {
     M <- diag(K); M[lower.tri(M)] <- p; M[upper.tri(M)] <- t(M)[upper.tri(M)]
   } else if (inherits(cs, "corAR1") || (inherits(cs, "corARMA") && length(p) == 1)) {
     M <- p^abs(outer(seq_len(K), seq_len(K), "-"))
+  } else if (inherits(cs, "corARMA")) {
+    # AR(p) with p = K - 1: stationary correlation by lag (Toeplitz)
+    M <- stats::toeplitz(stats::ARMAacf(ar = p, lag.max = K - 1))
   } else if (inherits(cs, "corCompSymm")) {
     M <- matrix(p, K, K); diag(M) <- 1
   }
@@ -33,7 +36,10 @@ fit_gls <- function(d, covariates, structure) {
   cs <- if (multi) switch(structure,
     exchangeable = corCompSymm(form = ~ t.index | RID),
     general = corSymm(form = ~ t.index | RID),
-    ar1 = corAR1(form = ~ t.index | RID))
+    ar1 = corAR1(form = ~ t.index | RID),
+    # gls has no Toeplitz class; AR(K - 1) is the A4 primary-analysis stand-in
+    toeplitz = if (nlevels(d$Yr) > 2) corARMA(form = ~ t.index | RID, p = nlevels(d$Yr) - 1) else
+      corAR1(form = ~ t.index | RID))
   rhs <- paste(c(covariates, "Y.bl", if (multi) "Yr"), collapse = " + ")
   m <- gls(as.formula(paste("Y.ch ~", rhs)), data = d, na.action = na.omit,
     correlation = cs, weights = if (multi) varIdent(form = ~ 1 | Yr))

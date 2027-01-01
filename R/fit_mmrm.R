@@ -9,9 +9,17 @@
 #   corCompSymm + varIdent(~ 1 | visit)  ->  csh(visit | id)
 #   corSymm     + varIdent(~ 1 | visit)  ->  us(visit | id)
 #   corAR1      + varIdent(~ 1 | visit)  ->  ar1h(visit | id)
+#   corARMA(p = K - 1) + varIdent        ->  toeph(visit | id)
+# gls() has no Toeplitz class; an AR(K - 1) correlation over K visits is a
+# general stationary correlation by lag, i.e. Toeplitz, which is how the A4
+# primary analysis approximated it. toeph() fits it directly.
 # All fits use REML, as gls() did by default.
 
-mmrm_cov_term <- c(exchangeable = "csh", general = "us", ar1 = "ar1h")
+mmrm_cov_term <- c(exchangeable = "csh", general = "us", ar1 = "ar1h", toeplitz = "toeph")
+
+# Structures whose correlation depends on the lag between visit indices, so
+# they assume equally spaced visits.
+lag_structures <- c("ar1", "toeplitz")
 
 # Fit a pilot MMRM.
 #   data       one row per participant x post-baseline visit

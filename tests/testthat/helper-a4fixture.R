@@ -22,7 +22,7 @@ make_a4learn_fixture <- function(path, seed = 20270101) {
   sd_e <- c(PACC = 1.2, CDRSB = 0.4, MMSE = 1)
   for (o in names(slope)) for (i in seq_len(nrow(ppl))) {
     p <- ppl[i, ]
-    w <- c(wk, if (p$cohort == "A4") wk_ext)
+    w <- c(wk, wk_ext)
     yrs <- w * 7 / 365.25
     b0 <- rnorm(1, 0, 2 * sd_e[[o]]); b1 <- rnorm(1, slope[[o]][[p$cohort]], abs(slope[[o]][[p$cohort]]) / 2 + 0.02)
     trt <- if (p$arm == "Solanezumab") 0.9 else 1

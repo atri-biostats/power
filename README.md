@@ -12,9 +12,9 @@ The app supports two ways to specify pilot parameters:
 
 - **Your pilot estimates:** enter assumptions directly for rate-of-change models or mixed models for repeated measures (MMRM).
 - **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria or a population preset.
-- **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, whether to include solanezumab participants, and whether to include open-label extension follow-up where the data support it.
+- **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, whether to include solanezumab participants, and whether to include follow-up after week 240 (later LEARN visits, and the A4 open-label extension when solanezumab participants are included).
 
-Pilot fitting and power calculation are separate. Rate-of-change pages fit a random intercept and slope model with lme4, because the Liu and Liang, Diggle and Edland methods need those variance components. Repeated-measures pages fit a marginal MMRM to post-baseline change with the [mmrm](https://openpharma.github.io/mmrm/latest-tag/) package (REML; heterogeneous compound symmetric `csh`, unstructured `us`, or heterogeneous AR(1) `ar1h`), adjusting for the baseline score, and pass the residual covariance and model-based change at the last visit to `longpower::power.mmrm()`.
+Pilot fitting and power calculation are separate. Rate-of-change pages fit a random intercept and slope model with lme4, because the Liu and Liang, Diggle and Edland methods need those variance components. Repeated-measures pages fit a marginal MMRM to post-baseline change with the [mmrm](https://openpharma.github.io/mmrm/latest-tag/) package (REML; heterogeneous compound symmetric `csh`, unstructured `us`, heterogeneous AR(1) `ar1h`, or heterogeneous Toeplitz `toeph`; Toeplitz is the A4/LEARN default, matching the A4 primary analysis, which approximated it in nlme with `corARMA(p = visits - 1)`), adjusting for the baseline score, and pass the residual covariance and model-based change at the last visit to `longpower::power.mmrm()`.
 
 Rate-of-change calculations include methods associated with Liu and Liang, Diggle and colleagues, and Edland. Repeated-measures calculations accommodate visit-specific variability and correlation assumptions.
 
@@ -84,40 +84,19 @@ shiny::runApp()
 
 A4/LEARN data are optional and not distributed here. With authorized [A4/LEARN data access](https://www.a4studydata.org/) and the `A4LEARN` R package installed:
 
-1. Write an aggregate codebook (coded values and counts, cells under 10 suppressed) and review it:
-
-   ```bash
-   Rscript data-raw/build_a4learn.R --codebook
-   ```
-
-   Confirm the `EPOCH` to phase mapping (`epoch_phase`) and outcome codes at the top of `data-raw/build_a4learn.R`. The builder stops rather than guessing if it meets an unmapped epoch.
-
-2. Build the pilot file:
+1. Build the pilot file:
 
    ```bash
    Rscript data-raw/build_a4learn.R
    ```
 
-This writes `a4learn.rdata` and an aggregate eligibility report in `output/a4learn_build_report.txt`. Override the path with `POWER_A4LEARN_DATA`. Derivation rules (enrolled A4 modified ITT plus all LEARN; baseline global CDR from `cdr$CDGLOBAL`, latest on or before time zero, equal to 0; outcome-specific baseline from `QSBLFL`; time as `ADURW` weeks × 7 / 365.25; observed APOE4 carrier status) are stored in the file and shown on the app's Data rules tab.
+   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Aggregate eligibility counts go to `output/a4learn_build_report.txt`.
 
-The prepared files contain participant-level data and are excluded from Git. Keep study data and credentials outside version control. Data access and use remain subject to the applicable study agreements; the software license does not grant access to study data.
-
-## Deployment
-
-The production app is `https://atrihub.shinyapps.io/power/` (shinyapps.io account `atrihub`, app `power`, app ID 2791729 in `rsconnect/`). Deploy to that existing app, with the prepared pilot files only where the deployment arrangement permits them:
-
-```r
-rsconnect::deployApp(appId = 2791729, account = "atrihub", server = "shinyapps.io",
-  appFiles = c("global.R", "ui.R", "server.R", "DESCRIPTION", "renv.lock",
-    list.files("R", full.names = TRUE), "www/ajax_loader.gif",
-    "adni.rdata", "a4learn.rdata"))
-```
-
-Check `rsconnect::appDependencies()` with the same files first. Do not include `data-raw/`, `validation/`, `tests/`, `output/`, `Manuscript/` or credentials.
+2. Optionally, `Rscript data-raw/build_a4learn.R --codebook` writes aggregate coded values and counts (cells under 10 suppressed) to `output/a4learn_codebook.txt`.
 
 ## Change log
 
-- **2.1.0 (in development):** A4/LEARN preclinical pages; ADNI and A4/LEARN MMRM pilot fits moved from `nlme::gls()` to `mmrm`; independent, validated loading of each study's pilot file; pilot uncertainty relabelled as a sensitivity range; small counts suppressed in sample banners and code comments; app modules, tests and CI tracked in Git.
+- **2.1.0 (in development):** A4/LEARN preclinical pages; ADNI and A4/LEARN MMRM pilot fits moved from `nlme::gls()` to `mmrm`; independent, validated loading of each study's pilot file; pilot uncertainty relabelled as a sensitivity range; small counts suppressed in sample banners and code comments; heterogeneous Toeplitz covariance option; app modules, tests and CI tracked in Git.
 - **2.0.0:** ADNIMERGE2 data, longpower 1.1.0, bslib interface, ATRI branding.
 
 ## Documentation and references

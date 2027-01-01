@@ -42,6 +42,13 @@ if (a4_available) local({
   a4_max_years <<- max(1, floor(2 * max(as.numeric(names(cnt))[cnt >= adni_min_n])) / 2)
 })
 
+# Which cohorts can contribute follow-up after A4 week 240 for a selection.
+a4_extension_scope <- function(population, solanezumab) {
+  a4 <- population != "LEARN" && isTRUE(solanezumab)
+  learn <- population != "A4"
+  if (a4 && learn) "both" else if (a4) "A4" else if (learn) "LEARN" else "none"
+}
+
 a4_outcome_label <- function(x) names(a4_outcomes)[a4_outcomes == x]
 
 # Filter the A4/LEARN long data. `crit`: population, solanezumab (logical),
@@ -54,10 +61,13 @@ a4_filter <- function(data, crit) {
   if (!isTRUE(crit$solanezumab)) keep <- keep & data$arm != "Solanezumab"
   data <- data[keep, ]
   counts["Selected cohort and treatment"] <- n_id(data)
-  # Extension follow-up only with solanezumab participants included (the
-  # original placebo arm may be exposed to active drug in the extension)
-  ext <- isTRUE(crit$extension) && isTRUE(crit$solanezumab)
-  if (!ext) data <- data[data$phase == "original", ]
+  # Later follow-up (A4 visits after 66, or the LEARN equivalent). LEARN
+  # participants stay untreated, so their later visits need only the
+  # extension choice. A4 open-label visits also need solanezumab participants
+  # included, because original placebo participants could receive drug there.
+  ext_ok <- isTRUE(crit$extension) &
+    (data$cohort == "LEARN" | isTRUE(crit$solanezumab))
+  data <- data[data$phase == "original" | ext_ok, ]
   data <- data[data$is_bl | data$nominal_years <= crit$duration + 0.125, ]
   k <- rep(TRUE, nrow(data))
   for (nm in intersect(names(a4_ranges), crit$criteria)) {
@@ -121,8 +131,12 @@ a4_selection_ui <- function(crit, outcome, counts, model_n = NULL, last_visit = 
   tx <- if (isTRUE(crit$solanezumab) && crit$population != "LEARN")
     paste(untreated, "and solanezumab participants") else
     paste0("untreated pilot participants (", untreated, ")")
-  phase <- if (isTRUE(crit$extension) && isTRUE(crit$solanezumab))
-    "original study phase plus open-label extension" else "original study phase"
+  phase <- if (!isTRUE(crit$extension)) "original study phase (to A4 week 240)" else
+    switch(a4_extension_scope(crit$population, crit$solanezumab),
+      both = "original phase plus later follow-up (A4 open-label extension and LEARN)",
+      LEARN = "original phase plus later LEARN follow-up (A4 open-label visits excluded)",
+      A4 = "original phase plus A4 open-label extension",
+      none = "original study phase (to A4 week 240)")
   cnt <- paste(paste0(names(counts), ": ", fmt_n(counts)), collapse = "; ")
   div(class = "alert alert-light border small",
     p(strong("Selection: "), paste0(pop, "; ", tx, "; ", phase,

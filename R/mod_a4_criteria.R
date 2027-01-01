@@ -10,7 +10,7 @@ a4_criteria_ui <- function(id) {
     radioButtons(ns("solanezumab"), "Solanezumab participants",
       choices = c("Exclude (untreated pilot participants)" = "exclude",
         "Include (sensitivity analysis)" = "include"), selected = "exclude"),
-    checkboxInput(ns("extension"), "Include open-label extension follow-up", value = FALSE),
+    checkboxInput(ns("extension"), "Include follow-up after week 240 (A4 open-label extension, later LEARN visits)", value = FALSE),
     uiOutput(ns("extensionNote")),
     sliderInput(ns("duration"), "Study duration (years)", min = 1, max = a4_max_years,
       value = min(4.5, a4_max_years), step = 0.5),
@@ -41,12 +41,17 @@ a4_criteria_server <- function(id) moduleServer(id, function(input, output, sess
     for (nm in names(controls)) shinyjs::toggleState(controls[[nm]],
       condition = nm %in% input$criteria)
   })
-  ext_ok <- reactive(a4_has_extension && input$solanezumab == "include")
+  ext_scope <- reactive(a4_extension_scope(input$population, input$solanezumab == "include"))
+  ext_ok <- reactive(a4_has_extension && ext_scope() != "none")
   observe(shinyjs::toggleState("extension", condition = ext_ok()))
   output$extensionNote <- renderUI(helpText(
-    if (!a4_has_extension) "The installed data have no usable extension records." else
-    if (!ext_ok()) paste("Extension follow-up requires including solanezumab participants:",
-      "original placebo participants could receive active drug in the extension.")))
+    if (!a4_has_extension) "The installed data have no usable records after week 240." else
+    switch(ext_scope(),
+      none = paste("For A4, follow-up after week 240 requires including solanezumab participants:",
+        "original placebo participants could receive active drug in the open-label extension."),
+      LEARN = if (input$population == "both") paste("Only LEARN visits are added; A4 open-label",
+        "visits require including solanezumab participants."),
+      NULL)))
 
   crit_now <- reactive({
     c(lapply(setNames(cols, cols), function(nm) input[[nm]]),
