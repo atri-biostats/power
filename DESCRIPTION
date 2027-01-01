@@ -1,0 +1,24 @@
+Type: Project
+Title: Power and Sample Size for Longitudinal Studies (Shiny app)
+Description: Shiny app for sample size and power calculations for longitudinal
+    designs with the longpower package, with optional pilot estimates from ADNI and A4/LEARN.
+Version: 2.1.0
+License: GPL-3
+Encoding: UTF-8
+Imports:
+    bslib,
+    dplyr,
+    ggplot2,
+    lme4,
+    longpower (>= 1.1.0),
+    mmrm (>= 0.3.19),
+    plotly,
+    shiny,
+    shinyjs,
+    shinyMatrix,
+    xtable
+Suggests:
+    nlme,
+    MASS,
+    stringr,
+    testthat (>= 3.0.0)
