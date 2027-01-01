@@ -55,9 +55,9 @@ local({
     c("a4learn", "a4learnSource", "a4learnDate", "a4learnSchema", "a4learnRules", "a4learnMarkers"),
     c("id", "cohort", "arm", "phase", "outcome", "visit", "years", "nominal_years",
       "value", "value_bl", "change", "is_bl", "cdr_global_bl", "AGE", "APOE4", "EDUC",
-      "SEX", "CL.bl", "PTAU217.bl", "PTAU217R.bl"), "A4/LEARN")
-  if (x$ok && !identical(as.character(x$a4learnSchema), "2")) {
-    message("A4/LEARN pilot file has schema ", x$a4learnSchema, "; this app expects 2. ",
+      "SEX", "CL.bl", "PTAU217.bl", "PTAU217R.bl", "AB4240R.bl", "GFAPR.bl", "NFLR.bl"), "A4/LEARN")
+  if (x$ok && !identical(as.character(x$a4learnSchema), "3")) {
+    message("A4/LEARN pilot file has schema ", x$a4learnSchema, "; this app expects 3. ",
       "Its pages are disabled; rebuild with data-raw/build_a4learn.R.")
     x <- list(ok = FALSE)
   }

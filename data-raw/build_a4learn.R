@@ -29,14 +29,15 @@
 #                   is_bl, cdr_global_bl, and baseline characteristics:
 #                   AGE, APOE4 (observed carrier status, NA if unknown),
 #                   EDUC, SEX, CL.bl (amyloid PET Centiloid), SUVR.bl,
-#                   PTAU217.bl and PTAU217R.bl (plasma p-tau217, two assays).
+#                   PTAU217.bl and PTAU217R.bl (plasma p-tau217, two assays),
+#                   AB4240R.bl, GFAPR.bl, NFLR.bl (Roche plasma Abeta42/40, GFAP, NfL).
 #   a4learnSource   A4LEARN package version
 #   a4learnDate     build date
 #   a4learnDownload data download date recorded in the package, if any
-#   a4learnSchema   schema version ("2")
+#   a4learnSchema   schema version ("3")
 #   a4learnRules    derivation rules (character vector)
 #   a4learnCounts   aggregate eligibility accounting (data frame of counts)
-#   a4learnMarkers  label and unit for each p-tau217 column
+#   a4learnMarkers  label, unit and display digits for each plasma biomarker column
 
 suppressPackageStartupMessages(library(dplyr))
 
@@ -153,13 +154,16 @@ count("With a baseline global CDR", ppl %>% filter(!is.na(cdr_global_bl)))
 ppl <- ppl %>% filter(cdr_global_bl %in% 0)
 count("Baseline global CDR = 0", ppl)
 
-# Plasma p-tau217 baselines ----
-# Two assays, each the latest numeric result on or before time zero (the same
-# rule as baseline CDR). Results that are not numeric (e.g. below a limit of
+# Plasma biomarker baselines ----
+# Each is the latest numeric result on or before time zero (the same rule as
+# baseline CDR). Results that are not numeric (e.g. below a limit of
 # quantification) are missing. Missing values stay missing; the app excludes
 # them only when the user narrows that criterion.
-#   PTAU217.bl  biomarker_pTau217 (the test code containing "217")
+#   PTAU217.bl  biomarker_pTau217 (the test code containing "217"; Lilly MSD)
 #   PTAU217R.bl biomarker_Plasma_Roche_Results, LBTESTCD "TPP217" (Roche Elecsys)
+#   AB4240R.bl  Roche AMYLB42 / AMYLB40 from the same sample (same ID, day, sample)
+#   GFAPR.bl    Roche LBTESTCD "GFAP"
+#   NFLR.bl     Roche LBTESTCD "NF-L"
 one_unit <- function(u, what) {
   u <- unique(chr(u[!is.na(u) & nzchar(chr(u))]))
   check(length(u) <= 1, paste0(what, ": more than one result unit; add a conversion."))
@@ -178,21 +182,51 @@ pt_codes <- unique(chr(pt$TESTCD)[grepl("217", chr(pt$TESTCD)) | grepl("217", ch
 check(length(pt_codes) == 1, paste0("biomarker_pTau217: expected one p-tau217 test code, found ",
   length(pt_codes), "; set it explicitly in the build script."))
 pt <- pt[chr(pt$TESTCD) %in% pt_codes, ]
-pt_lab <- unique(chr(pt$NAM[!is.na(pt$NAM) & nzchar(chr(pt$NAM))]))
 pt_unit <- one_unit(pt$ORRESU, "biomarker_pTau217")
-ro <- g("biomarker_Plasma_Roche_Results")
-ro <- ro[chr(ro$LBTESTCD) %in% "TPP217", ]
-check(nrow(ro) > 0, "biomarker_Plasma_Roche_Results: no TPP217 rows.")
-ro_unit <- one_unit(ro$LABORESU, "biomarker_Plasma_Roche_Results TPP217")
+ro_all <- g("biomarker_Plasma_Roche_Results")
+roche <- function(code) {
+  d <- ro_all[chr(ro_all$LBTESTCD) %in% code, ]
+  check(nrow(d) > 0, paste0("biomarker_Plasma_Roche_Results: no ", code, " rows."))
+  attr(d, "unit") <- one_unit(d$LABORESU, paste("biomarker_Plasma_Roche_Results", code))
+  d
+}
+ro <- roche("TPP217"); gf <- roche("GFAP"); nf <- roche("NF-L")
+# Abeta42/40: both results numeric and from the same sample
+ab_one <- function(code) {
+  d <- roche(code)
+  data.frame(BID = chr(d$BID), LABD_DAYS_T0 = num(d$LABD_DAYS_T0),
+    SAMPLE_ID = chr(d$SAMPLE_ID), v = num(d$LABRESN)) %>%
+    filter(!is.na(v), !is.na(LABD_DAYS_T0)) %>%
+    distinct(BID, LABD_DAYS_T0, SAMPLE_ID, .keep_all = TRUE) %>%
+    structure(unit = attr(d, "unit"))
+}
+# Factor to pg/mL for a mass concentration unit, so the two results can differ in unit
+to_pg_ml <- function(u, what) {
+  f <- c("pg/ml" = 1, "ng/ml" = 1e3, "fg/ml" = 1e-3, "ng/l" = 1, "ug/l" = 1e3)[gsub(" ", "", tolower(u))]
+  check(!is.na(f), paste0(what, ": result unit is not a known mass concentration; add a conversion."))
+  unname(f)
+}
+a42 <- ab_one("AMYLB42"); a40 <- ab_one("AMYLB40")
+ab <- inner_join(a42, a40, by = c("BID", "LABD_DAYS_T0", "SAMPLE_ID"), suffix = c("42", "40")) %>%
+  filter(v40 > 0) %>%
+  mutate(ratio = (v42 * to_pg_ml(attr(a42, "unit"), "Roche AMYLB42")) /
+    (v40 * to_pg_ml(attr(a40, "unit"), "Roche AMYLB40")))
 ppl <- ppl %>%
   left_join(marker_bl(pt, "COLLECTION_DATE_DAYS_T0", "ORRES", "PTAU217.bl"), by = "id") %>%
-  left_join(marker_bl(ro, "LABD_DAYS_T0", "LABRESN", "PTAU217R.bl"), by = "id")
+  left_join(marker_bl(ro, "LABD_DAYS_T0", "LABRESN", "PTAU217R.bl"), by = "id") %>%
+  left_join(marker_bl(ab, "LABD_DAYS_T0", "ratio", "AB4240R.bl"), by = "id") %>%
+  left_join(marker_bl(gf, "LABD_DAYS_T0", "LABRESN", "GFAPR.bl"), by = "id") %>%
+  left_join(marker_bl(nf, "LABD_DAYS_T0", "LABRESN", "NFLR.bl"), by = "id")
+# digits: rounding of slider limits and the slider step (10^-digits)
 a4learnMarkers <- list(
-  PTAU217.bl = list(label = paste0("Plasma p-tau217 (",
-    if (length(pt_lab) == 1) pt_lab else "A4LEARN pTau217 file", ")"), unit = pt_unit),
-  PTAU217R.bl = list(label = "Plasma p-tau217 (Roche Elecsys)", unit = ro_unit))
+  PTAU217.bl = list(label = "Plasma p-tau217 (Lilly MSD)", unit = pt_unit, digits = 2),
+  PTAU217R.bl = list(label = "Plasma p-tau217 (Roche Elecsys)", unit = attr(ro, "unit"), digits = 2),
+  AB4240R.bl = list(label = "Plasma A\u03b242/A\u03b240 (Roche Elecsys)", unit = "", digits = 4),
+  GFAPR.bl = list(label = "Plasma GFAP (Roche Elecsys)", unit = attr(gf, "unit"), digits = 0),
+  NFLR.bl = list(label = "Plasma NfL (Roche Elecsys)", unit = attr(nf, "unit"), digits = 1))
+marker_cols <- names(a4learnMarkers)
 marker_counts <- ppl %>% group_by(cohort) %>%
-  summarise(across(c(CL.bl, PTAU217.bl, PTAU217R.bl), ~ sum(!is.na(.x))), participants = n(),
+  summarise(across(all_of(c("CL.bl", marker_cols)), ~ sum(!is.na(.x))), participants = n(),
     .groups = "drop") %>% as.data.frame()
 
 # Outcomes ----
@@ -255,7 +289,7 @@ a4learn <- qs %>%
     phase = factor(phase, c("original", "extension")),
     outcome = factor(outcome, names(present)), visit, weeks, years, nominal_years,
     value, value_bl, change, is_bl, cdr_global_bl, AGE, APOE4, EDUC, SEX, CL.bl, SUVR.bl,
-    PTAU217.bl, PTAU217R.bl) %>%
+    across(all_of(marker_cols))) %>%
   arrange(id, outcome, years) %>%
   as.data.frame()
 
@@ -268,7 +302,7 @@ a4learnCounts <- bind_rows(counts)
 a4learnSource <- paste("A4LEARN", as.character(packageVersion("A4LEARN")))
 a4learnDate <- format(Sys.Date())
 a4learnDownload <- tryCatch(as.character(g("data_download_date")), error = function(e) NA_character_)
-a4learnSchema <- "2"
+a4learnSchema <- "3"
 a4learnRules <- c(
   "Participants: enrolled A4 modified ITT (MITTFL = 1) and all enrolled LEARN; screen failures excluded.",
   "Eligibility: baseline global CDR (cdr$CDGLOBAL, latest on or before time zero) equal to 0. Later progression is kept.",
@@ -278,9 +312,11 @@ a4learnRules <- c(
   "Time: ADURW weeks from the outcome's baseline, years = weeks * 7 / 365.25; nominal time is the median per cohort, outcome and visit.",
   "Duplicates: one record per participant, outcome and visit (analysis flag, then earliest).",
   "APOE4: observed carrier status (APOEGNPRSNFLG); missing genotype stays missing.",
-  paste0("Plasma p-tau217: latest numeric result on or before time zero, from biomarker_pTau217 (",
-    if (nzchar(pt_unit)) pt_unit else "unit not recorded", ") and Roche Elecsys TPP217",
-    if (nzchar(ro_unit)) paste0(" (", ro_unit, ")"), "; non-numeric results are missing."))
+  paste0("Plasma biomarkers: latest numeric result on or before time zero. p-tau217 from ",
+    "biomarker_pTau217 (Lilly MSD) and Roche Elecsys TPP217; Roche Elecsys GFAP and NF-L; ",
+    "Abeta42/40 = Roche AMYLB42 / AMYLB40 from the same sample, both converted to pg/mL. Non-numeric results are missing.",
+    " Units: ", paste(vapply(a4learnMarkers, function(m) paste0(m$label, " ",
+      if (nzchar(m$unit)) m$unit else "(ratio or none recorded)"), ""), collapse = "; "), "."))
 
 sup <- function(x) ifelse(x < min_cell, paste0("<", min_cell), as.character(x))
 sink("output/a4learn_build_report.txt")
@@ -292,8 +328,8 @@ cat("Duplicate visit records resolved:", sup(n_dup), "\n")
 cat("AVISIT codes not in visits_datadic, phase by visit number:",
   if (length(rule_codes)) paste(rule_codes, collapse = ", ") else "none", "\n")
 cat("\nParticipants with a baseline biomarker value, by cohort\n")
-print(transform(marker_counts, CL.bl = sup(CL.bl), PTAU217.bl = sup(PTAU217.bl),
-  PTAU217R.bl = sup(PTAU217R.bl), participants = sup(participants)), row.names = FALSE)
+mc <- marker_counts; for (v in setdiff(names(mc), "cohort")) mc[[v]] <- sup(mc[[v]])
+print(mc, row.names = FALSE)
 cat("\nParticipants with follow-up by outcome, cohort and phase\n")
 fu <- a4learn %>% filter(!is_bl) %>% group_by(outcome, cohort, phase) %>%
   summarise(participants = n_distinct(id), last_year_10plus = {

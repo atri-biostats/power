@@ -12,7 +12,7 @@ The app supports two ways to specify pilot parameters:
 
 - **Your pilot estimates:** enter assumptions directly for rate-of-change models or mixed models for repeated measures (MMRM).
 - **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria or a population preset.
-- **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, filtering on amyloid PET (Centiloid), plasma p-tau217 (either of the two assays in A4LEARN) and other baseline characteristics across both studies, whether to include solanezumab participants, and whether to include follow-up after week 240 (later LEARN visits, and the A4 open-label extension when solanezumab participants are included).
+- **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, filtering on amyloid PET (Centiloid), plasma p-tau217 (Lilly MSD or Roche Elecsys), Roche plasma Aβ42/Aβ40, GFAP and NfL, and other baseline characteristics across both studies, whether to include solanezumab participants, and whether to include follow-up after week 240 (later LEARN visits, and the A4 open-label extension when solanezumab participants are included).
 
 Pilot fitting and power calculation are separate. Rate-of-change pages fit a random intercept and slope model with lme4, because the Liu and Liang, Diggle and Edland methods need those variance components. Repeated-measures pages fit a marginal MMRM to post-baseline change with the [mmrm](https://openpharma.github.io/mmrm/latest-tag/) package (REML; heterogeneous compound symmetric `csh`, unstructured `us`, heterogeneous AR(1) `ar1h`, or heterogeneous Toeplitz `toeph`; Toeplitz is the A4/LEARN default, matching the A4 primary analysis, which approximated it in nlme with `corARMA(p = visits - 1)`), adjusting for the baseline score, and pass the residual covariance and model-based change at the last visit to `longpower::power.mmrm()`.
 
@@ -90,13 +90,13 @@ A4/LEARN data are optional and not distributed here. With authorized [A4/LEARN d
    Rscript data-raw/build_a4learn.R
    ```
 
-   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Baseline plasma p-tau217 is the latest numeric result on or before time zero, from `biomarker_pTau217` and from the Roche Elecsys results (`TPP217`). Aggregate eligibility and biomarker coverage counts go to `output/a4learn_build_report.txt`. The file has schema 2; rebuild older files.
+   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Baseline plasma biomarkers are the latest numeric result on or before time zero: p-tau217 from `biomarker_pTau217` (Lilly MSD) and the Roche Elecsys panel (`TPP217`), plus Roche Elecsys GFAP, NfL and Aβ42/Aβ40 (`AMYLB42` over `AMYLB40` from the same sample, both converted to pg/mL). Aggregate eligibility and biomarker coverage counts go to `output/a4learn_build_report.txt`. The file has schema 3; rebuild older files.
 
 2. Optionally, `Rscript data-raw/build_a4learn.R --codebook` writes aggregate coded values and counts (cells under 10 suppressed) to `output/a4learn_codebook.txt`.
 
 ## Change log
 
-- **2.1.0 (in development):** A4/LEARN preclinical pages; ADNI and A4/LEARN MMRM pilot fits moved from `nlme::gls()` to `mmrm`; independent, validated loading of each study's pilot file; pilot uncertainty relabelled as a sensitivity range; small counts suppressed in sample banners and code comments; heterogeneous Toeplitz covariance option; A4/LEARN plasma p-tau217 filters (schema 2); app modules, tests and CI tracked in Git.
+- **2.1.0 (in development):** A4/LEARN preclinical pages; ADNI and A4/LEARN MMRM pilot fits moved from `nlme::gls()` to `mmrm`; independent, validated loading of each study's pilot file; pilot uncertainty relabelled as a sensitivity range; small counts suppressed in sample banners and code comments; heterogeneous Toeplitz covariance option; A4/LEARN plasma biomarker filters (p-tau217, Aβ42/Aβ40, GFAP, NfL; schema 3); app modules, tests and CI tracked in Git.
 - **2.0.0:** ADNIMERGE2 data, longpower 1.1.0, bslib interface, ATRI branding.
 
 ## Documentation and references
