@@ -19,7 +19,7 @@ test_that("ADNI slope tab: methods, outcomes, CI band, code", {
       session$setInputs(method = m)
       expect_true(renders(output$curve), info = m)
       cv <- curve()
-      expect_true(all(cv$N_lower <= cv$N + 1e-6 & cv$N <= cv$N_upper + 1e-6), info = m)
+      expect_true(all(cv$N_sens_low <= cv$N + 1e-6 & cv$N <= cv$N_sens_high + 1e-6), info = m)
       res <- eval(parse(text = output$code))
       expect_true(isTRUE(all.equal(res$N, f()(power = 0.8)$N, tolerance = 1e-3)), info = m)
     }
@@ -35,7 +35,7 @@ test_that("ADNI slope tab: methods, outcomes, CI band, code", {
     settle(session)
     expect_true(renders(output$curve))
     expect_true(file.exists(output$download))
-    expect_true(identical(names(utils::read.csv(output$download)), c("power", "N", "N_lower", "N_upper")))
+    expect_true(identical(names(utils::read.csv(output$download)), c("power", "N", "N_sens_low", "N_sens_high")))
   })
 })
 

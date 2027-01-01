@@ -71,7 +71,7 @@ adni_slope_server <- function(id) moduleServer(id, function(input, output, sessi
     m <- tryCatch(lmer(as.formula(paste("Y ~", rhs)), data = d), error = function(e) NULL)
     validate(need(!is.null(m), "The mixed model could not be fitted to the selected ADNI sample."))
     m
-  }) %>% bindCache("adni-slope", sel$crit(), input$outcome, input$covariates)
+  }) %>% bindCache("adni-slope", adni_version, sel$crit(), input$outcome, input$covariates)
 
   # Pilot estimates used by the power calculation
   pars <- reactive({
@@ -118,14 +118,9 @@ adni_slope_server <- function(id) moduleServer(id, function(input, output, sessi
   register_common_outputs(output, f, curve, f_ci = f_ci, file_stub = "adni_slope",
     alloc = reactive(if (input$method == "edland") input$lambda else 1),
     code = reactive(paste0("# Pilot estimates from the selected ADNI sample (",
-      length(unique(pilot()$RID)), " participants)\n", lmm_code(spec()))))
+      fmt_n(length(unique(pilot()$RID))), " participants)\n", lmm_code(spec()))))
 
-  output$curveNote <- renderUI({
-    helpText("The band shows the sample size if the true placebo slope were at either end",
-      "of its 95% confidence interval.",
-      if (is.null(f_ci()$lo) || is.null(f_ci()$hi))
-        "The interval includes zero, so the upper limit is unbounded.")
-  })
+  output$curveNote <- renderUI(sensitivity_note(f_ci(), "placebo slope"))
 
   output$beta <- renderText(signif(pars()$beta, 3))
   output$betaCI <- renderText(paste0("95% CI ", signif(beta_ci()[1], 3), " to ",

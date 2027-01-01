@@ -63,3 +63,13 @@ register_common_outputs <- function(output, f, curve, code, file_stub, f_ci = NU
     filename = function() paste0("power_curve_", file_stub, ".csv"),
     content = function(file) utils::write.csv(curve(), file, row.names = FALSE))
 }
+
+# Footer note under power curves with a pilot sensitivity range
+sensitivity_note <- function(f_ci, what, ...) {
+  helpText(paste0("The shaded sensitivity range shows the total N if the true ", what,
+    " were at either end of its 95% confidence interval. It reflects uncertainty in the",
+    " pilot decline only, holding covariance, retention and other assumptions fixed, so",
+    " it is not a confidence interval for the required N."), ...,
+    if (is.null(f_ci$lo) || is.null(f_ci$hi))
+      "The interval includes zero or the opposite direction, so the range is not estimable.")
+}

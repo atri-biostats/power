@@ -44,8 +44,8 @@ test_that("confidence band brackets the estimate", {
   f <- function(d) lmm_fun(lmm_spec("diggle", delta = d, t = seq(0, 1.5, 0.5), sig2.i = 55,
     sig2.s = 22, cov.s.i = 29, sig2.e = 10, sig.level = 0.05, alternative = "two.sided"))
   cv <- curve_ss_ci(f(1.5), f(1), f(2), 50:95)
-  expect_true(all(cv$N_lower <= cv$N & cv$N <= cv$N_upper))
-  expect_true(all(is.na(curve_ss_ci(f(1.5), f(1), NULL, 50:95)$N_upper)))
+  expect_true(all(cv$N_sens_low <= cv$N & cv$N <= cv$N_sens_high))
+  expect_true(all(is.na(curve_ss_ci(f(1.5), f(1), NULL, 50:95)$N_sens_high)))
 })
 
 test_that("group sizes follow the allocation ratio and cover the total", {

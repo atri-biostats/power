@@ -1,0 +1,240 @@
+# Build the A4/LEARN pilot file used by the app's preclinical pages.
+#
+# Source: the locally installed, authorized A4LEARN package (SUBJINFO, ADQS,
+# cdr). Data preparation follows the A4 primary-results vignette
+# (https://atri-biostats.github.io/A4LEARN/articles/A4-Primary-Results.html),
+# adapted so LEARN is not dropped by A4-only flags.
+#
+# Run from the repository root:
+#   Rscript data-raw/build_a4learn.R --codebook      # step 1: aggregate codebook only
+#   Rscript data-raw/build_a4learn.R [output file]   # step 2: build (default a4learn.rdata)
+#
+# Step 1 writes output/a4learn_codebook.txt: the coded values of EPOCH,
+# SUBSTUDY, TX, AVISIT and QSTESTCD with counts (cells under 10 suppressed).
+# Review it and confirm `epoch_phase` and `outcome_codes` below before step 2.
+# Step 2 stops with a message if it meets a coded value that is not mapped,
+# rather than guessing.
+#
+# The output holds participant-level data and is gitignored. Do not commit it.
+# Nothing about individual participants is printed. Aggregate exclusion
+# counts go to output/a4learn_build_report.txt.
+#
+# Output objects (schema 1):
+#   a4learn         long data, one row per participant x outcome x visit:
+#                   id, cohort (A4/LEARN), arm (Placebo/Solanezumab/LEARN),
+#                   phase (original/extension), outcome, visit (AVISIT code),
+#                   weeks (ADURW), years (weeks * 7 / 365.25), nominal_years
+#                   (median years of that cohort/outcome/visit), value (raw
+#                   score), value_bl (outcome-specific baseline), change,
+#                   is_bl, cdr_global_bl, and baseline characteristics:
+#                   AGE, APOE4 (observed carrier status, NA if unknown),
+#                   EDUC, SEX, CL.bl (amyloid PET Centiloid), SUVR.bl.
+#   a4learnSource   A4LEARN package version
+#   a4learnDate     build date
+#   a4learnDownload data download date recorded in the package, if any
+#   a4learnSchema   schema version ("1")
+#   a4learnRules    derivation rules (character vector)
+#   a4learnCounts   aggregate eligibility accounting (data frame of counts)
+
+suppressPackageStartupMessages(library(dplyr))
+
+args <- commandArgs(trailingOnly = TRUE)
+codebook_only <- "--codebook" %in% args
+args <- setdiff(args, "--codebook")
+out <- if (length(args)) args[1] else "a4learn.rdata"
+min_cell <- 10
+dir.create("output", showWarnings = FALSE)
+
+g <- function(x) getExportedValue("A4LEARN", x)
+check <- function(ok, msg) if (!isTRUE(ok)) stop(msg, call. = FALSE)
+num <- function(x) suppressWarnings(as.numeric(as.character(x)))
+chr <- function(x) trimws(as.character(x))
+
+# Configuration: confirm against output/a4learn_codebook.txt ----
+# EPOCH value -> phase. "original" is the A4 double-blind period and the
+# corresponding LEARN follow-up; "extension" is the A4 open-label extension.
+# A value mapped to NA is dropped (e.g. screening). Every EPOCH value seen in
+# the selected cohorts must appear here.
+epoch_phase <- c(
+  "SCREENING" = NA,
+  "BLINDED TREATMENT" = "original",
+  "OPEN LABEL TREATMENT" = "extension"
+)
+# LEARN rows whose EPOCH is not listed above take this phase. LEARN had no
+# treatment, so its whole observational follow-up is treated as "original"
+# unless the codebook shows a separate LEARN extension epoch.
+learn_default_phase <- "original"
+# App outcome -> ADQS QSTESTCD. Outcomes absent from ADQS are skipped with a
+# note in the report.
+outcome_codes <- c(PACC = "PACC", CDRSB = "CDRSB", MMSE = "MMSE", CFI = "CFITOTAL")
+
+subj <- g("SUBJINFO")
+adqs <- g("ADQS")
+cdr <- g("cdr")
+
+# Step 1: aggregate codebook ----
+if (codebook_only) {
+  tab <- function(d, v) {
+    x <- as.data.frame(table(SUBSTUDY = chr(d$SUBSTUDY), value = chr(d[[v]]), useNA = "ifany"))
+    x <- x[x$Freq > 0, ]
+    x$Freq <- ifelse(x$Freq < min_cell, paste0("<", min_cell), as.character(x$Freq))
+    x
+  }
+  sink("output/a4learn_codebook.txt")
+  cat("A4LEARN", as.character(packageVersion("A4LEARN")), "codebook (counts of records;",
+    "cells under", min_cell, "suppressed)\n")
+  for (v in c("SUBSTUDY", "TX", "LEARNFL", "MITTFL")) {
+    if (v %in% names(subj)) { cat("\nSUBJINFO", v, "\n"); print(tab(subj, v), row.names = FALSE) }
+  }
+  for (v in c("EPOCH", "QSTESTCD", "QSBLFL", "ANL01FL", "ANL02FL")) {
+    if (v %in% names(adqs)) { cat("\nADQS", v, "\n"); print(tab(adqs, v), row.names = FALSE) }
+  }
+  sel <- adqs[chr(adqs$QSTESTCD) %in% outcome_codes, ]
+  cat("\nADQS AVISIT of baseline-flagged rows, by QSTESTCD\n")
+  b <- sel[chr(sel$QSBLFL) %in% "Y", ]
+  print(tab(transform(b, SUBSTUDY = paste(SUBSTUDY, QSTESTCD)), "AVISIT"), row.names = FALSE)
+  cat("\nADQS EPOCH by AVISIT for selected outcomes\n")
+  print(tab(transform(sel, SUBSTUDY = paste(SUBSTUDY, EPOCH)), "AVISIT"), row.names = FALSE)
+  for (v in c("EPOCH", "AVISIT", "CDGLOBAL")) {
+    if (v %in% names(cdr)) { cat("\ncdr", v, "\n"); print(tab(cdr, v), row.names = FALSE) }
+  }
+  sink()
+  message("Wrote output/a4learn_codebook.txt")
+  quit(save = "no")
+}
+
+# Step 2: build ----
+# Participants: enrolled A4 (modified ITT, as in the primary analysis) and
+# enrolled LEARN. Screen failures are excluded. MITTFL is an A4 flag and is
+# not applied to LEARN.
+key <- c("BID")
+check(!anyDuplicated(subj$BID), "SUBJINFO: BID is not unique; a compound key is needed.")
+counts <- list()
+count <- function(step, d) counts[[length(counts) + 1]] <<- data.frame(step = step,
+  A4 = sum(d$cohort == "A4"), LEARN = sum(d$cohort == "LEARN"))
+
+ppl <- subj %>%
+  transmute(id = chr(BID), cohort = chr(SUBSTUDY), tx = chr(TX), mitt = num(MITTFL),
+    AGE = num(AGEYR), EDUC = num(EDCCNTU), SEX = factor(chr(SEX)),
+    # Observed carrier status; the analysis flag AAPOEGNPRSNFLG imputes
+    # missing genotype as non-carrier and is not used for eligibility.
+    APOE4 = num(APOEGNPRSNFLG),
+    CL.bl = num(AMYLCENT), SUVR.bl = num(SUVRCER)) %>%
+  filter(cohort %in% c("A4", "LEARN"))
+count("Enrolled (SUBSTUDY A4 or LEARN)", ppl)
+ppl <- ppl %>% filter(cohort == "LEARN" | mitt %in% 1)
+count("A4 modified ITT; all LEARN", ppl)
+check(all(ppl$tx[ppl$cohort == "A4"] %in% c("Placebo", "Solanezumab")),
+  "SUBJINFO: A4 treatment values other than Placebo/Solanezumab; update the build script.")
+ppl <- ppl %>% mutate(arm = ifelse(cohort == "LEARN", "LEARN", tx))
+
+# Baseline global CDR: the latest assessment on or before time zero
+# (A4 randomization, LEARN baseline registry exam), from cdr$CDGLOBAL.
+# Participants with no such assessment are excluded.
+cdr_bl <- cdr %>%
+  transmute(id = chr(BID), day = num(CDADTC_DAYS_T0), cdr_global = num(CDGLOBAL)) %>%
+  filter(id %in% ppl$id, !is.na(day), !is.na(cdr_global), day <= 0) %>%
+  group_by(id) %>%
+  slice_max(day, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  select(id, cdr_global_bl = cdr_global)
+ppl <- ppl %>% left_join(cdr_bl, by = "id")
+count("With a baseline global CDR", ppl %>% filter(!is.na(cdr_global_bl)))
+ppl <- ppl %>% filter(cdr_global_bl %in% 0)
+count("Baseline global CDR = 0", ppl)
+
+# Outcomes ----
+present <- outcome_codes[outcome_codes %in% chr(adqs$QSTESTCD)]
+skipped <- setdiff(names(outcome_codes), names(present))
+check(length(present) > 0, "ADQS: none of the configured outcome codes were found.")
+qs <- adqs %>%
+  transmute(id = chr(BID), code = chr(QSTESTCD), epoch = chr(EPOCH), visit = chr(AVISIT),
+    weeks = num(ADURW), value = num(QSSTRESN), is_bl = chr(QSBLFL) %in% "Y",
+    anl = chr(ANL01FL) %in% "Y") %>%
+  filter(code %in% present, id %in% ppl$id) %>%
+  left_join(select(ppl, id, cohort), by = "id")
+unmapped <- setdiff(unique(qs$epoch[qs$cohort == "A4" & !qs$is_bl]), names(epoch_phase))
+check(!length(unmapped), paste0("ADQS: A4 EPOCH values not in epoch_phase: ",
+  paste(unmapped, collapse = ", "), ". Review output/a4learn_codebook.txt."))
+qs <- qs %>%
+  mutate(outcome = names(present)[match(code, present)],
+    phase = ifelse(epoch %in% names(epoch_phase), unname(epoch_phase[epoch]),
+      ifelse(cohort == "LEARN", learn_default_phase, NA_character_)),
+    phase = ifelse(is_bl, "original", phase)) %>%
+  filter(!is.na(phase), !is.na(value), !is.na(weeks), nzchar(visit))
+
+# Outcome-specific baseline: the row flagged QSBLFL == "Y" (PACC and CFI use
+# different baseline visits in the primary analysis).
+bl <- qs %>% filter(is_bl)
+check(!anyDuplicated(bl[, c("id", "outcome")]), "ADQS: more than one baseline row per participant and outcome.")
+qs <- qs %>%
+  inner_join(select(bl, id, outcome, value_bl = value, weeks_bl = weeks), by = c("id", "outcome")) %>%
+  filter(is_bl | weeks > weeks_bl)
+
+# Duplicate participant x outcome x visit rows: prefer the analysis-flagged
+# record, then the earliest. Fail if a tie remains.
+qs <- qs %>%
+  group_by(id, outcome, visit) %>%
+  arrange(desc(is_bl), desc(anl), weeks, .by_group = TRUE) %>%
+  mutate(rank = row_number(), tie = n() > 1 & sum(anl) != 1 & !any(is_bl)) %>%
+  ungroup()
+n_dup <- sum(qs$rank > 1)
+qs <- qs %>% filter(rank == 1) %>% select(-rank, -tie)
+check(!anyDuplicated(qs[, c("id", "outcome", "visit")]), "Unresolved duplicate participant-outcome-visit rows.")
+
+# Time: ADURW is the study week. Years use weeks * 7 / 365.25, measured from
+# the outcome's baseline row. Nominal visit time is the median for the
+# cohort, outcome and visit code; visit codes are never parsed as times.
+a4learn <- qs %>%
+  mutate(weeks = weeks - weeks_bl, years = weeks * 7 / 365.25, change = value - value_bl) %>%
+  group_by(cohort, outcome, visit) %>%
+  mutate(nominal_years = ifelse(is_bl, 0, round(stats::median(years), 2))) %>%
+  ungroup() %>%
+  inner_join(select(ppl, -tx, -mitt), by = c("id", "cohort")) %>%
+  transmute(id, cohort = factor(cohort, c("A4", "LEARN")),
+    arm = factor(arm, c("Placebo", "Solanezumab", "LEARN")),
+    phase = factor(phase, c("original", "extension")),
+    outcome = factor(outcome, names(present)), visit, weeks, years, nominal_years,
+    value, value_bl, change, is_bl, cdr_global_bl, AGE, APOE4, EDUC, SEX, CL.bl, SUVR.bl) %>%
+  arrange(id, outcome, years) %>%
+  as.data.frame()
+
+check(nrow(a4learn) > 0, "The assembled data set is empty.")
+check(all(a4learn$cdr_global_bl == 0), "Internal: baseline CDR-G rule not enforced.")
+check(all(a4learn$years[!a4learn$is_bl] > 0), "Internal: post-baseline rows with non-positive time.")
+check(all(a4learn$arm[a4learn$cohort == "LEARN"] == "LEARN"), "Internal: LEARN arm mislabelled.")
+
+a4learnCounts <- bind_rows(counts)
+a4learnSource <- paste("A4LEARN", as.character(packageVersion("A4LEARN")))
+a4learnDate <- format(Sys.Date())
+a4learnDownload <- tryCatch(as.character(g("data_download_date")), error = function(e) NA_character_)
+a4learnSchema <- "1"
+a4learnRules <- c(
+  "Participants: enrolled A4 modified ITT (MITTFL = 1) and all enrolled LEARN; screen failures excluded.",
+  "Eligibility: baseline global CDR (cdr$CDGLOBAL, latest on or before time zero) equal to 0. Later progression is kept.",
+  "Outcomes: ADQS QSSTRESN (raw score) for PACC, CDR-SB, MMSE and CFI where present; baseline is the outcome's QSBLFL = Y row.",
+  "Phase: EPOCH mapped by epoch_phase in data-raw/build_a4learn.R; LEARN follow-up is 'original'.",
+  "Time: ADURW weeks from the outcome's baseline, years = weeks * 7 / 365.25; nominal time is the median per cohort, outcome and visit.",
+  "Duplicates: one record per participant, outcome and visit (analysis flag, then earliest).",
+  "APOE4: observed carrier status (APOEGNPRSNFLG); missing genotype stays missing.")
+
+sup <- function(x) ifelse(x < min_cell, paste0("<", min_cell), as.character(x))
+sink("output/a4learn_build_report.txt")
+cat(a4learnSource, "| built", a4learnDate, "| download", a4learnDownload, "| schema", a4learnSchema, "\n\n")
+cat("Eligibility accounting (participants; cells under", min_cell, "suppressed)\n")
+print(transform(a4learnCounts, A4 = sup(A4), LEARN = sup(LEARN)), row.names = FALSE)
+cat("\nOutcomes skipped (code not in ADQS):", if (length(skipped)) paste(skipped, collapse = ", ") else "none", "\n")
+cat("Duplicate visit records resolved:", sup(n_dup), "\n")
+cat("\nParticipants with follow-up by outcome, cohort and phase\n")
+fu <- a4learn %>% filter(!is_bl) %>% group_by(outcome, cohort, phase) %>%
+  summarise(participants = n_distinct(id), last_year_10plus = {
+    v <- tapply(id, nominal_years, function(z) length(unique(z)))
+    y <- as.numeric(names(v))[v >= min_cell]; if (length(y)) max(y) else NA }, .groups = "drop")
+print(transform(fu, participants = sup(participants)), row.names = FALSE)
+cat("\nRules\n"); cat(paste("-", a4learnRules), sep = "\n")
+sink()
+
+save(a4learn, a4learnSource, a4learnDate, a4learnDownload, a4learnSchema, a4learnRules,
+  a4learnCounts, file = out)
+message("Wrote ", out, " and output/a4learn_build_report.txt")
+invisible(NULL)

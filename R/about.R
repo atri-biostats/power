@@ -25,7 +25,26 @@ about_ui <- function() {
       Disease Neuroimaging Initiative (ADNI) data, based on user-selected
       inclusion and exclusion criteria, primary outcome, study duration, and
       covariates included in the linear mixed model or MMRM. Descriptive
-      summaries and plots of the selected sample are also generated."),
+      summaries and plots of the selected sample are also generated. A third
+      part estimates pilot parameters for preclinical trials from A4 and
+      LEARN participants with a global CDR of 0 at baseline, with explicit
+      choices of cohort, treatment inclusion and follow-up phase."),
+    h3("Pilot fitting and power assumptions"),
+    p("Pilot fitting and the power calculation are separate steps. Rate-of-change
+      pages fit a linear mixed model with random intercepts and slopes (lme4),
+      because the Liu and Liang, Diggle and Edland methods need those variance
+      components. Repeated-measures pages fit a marginal MMRM to post-baseline
+      change, adjusting for the baseline score (mmrm package, REML), and pass the
+      residual covariance by visit and the model-based change at the last visit
+      to longpower::power.mmrm. Trial assumptions (effect, power, allocation,
+      retention) reuse the pilot fit without refitting."),
+    p("The shaded sensitivity range on power curves shows the total N if the
+      reference decline were at either end of its 95% confidence interval. It
+      holds covariance, retention and other assumptions fixed, so it is not a
+      confidence interval for the required N. Observed visit availability in the
+      pilot data is shown separately from the retention you assume for a future
+      trial. Counts below 10 are suppressed throughout; this is not by itself a
+      complete disclosure review or data-use approval."),
     h3("Data"),
     p("Data used in the ADNI-based generator were obtained from the Alzheimer's
       Disease Neuroimaging Initiative (ADNI)",
@@ -42,13 +61,26 @@ about_ui <- function() {
       emission tomography (PET), other biological markers, and clinical and
       neuropsychological assessment can be combined to measure the progression
       of mild cognitive impairment (MCI) and early Alzheimer's disease (AD)."),
+    p("A4/LEARN pilot estimates use data from the Anti-Amyloid Treatment in
+      Asymptomatic Alzheimer's (A4) Study and the Longitudinal Evaluation of
+      Amyloid Risk and Neurodegeneration (LEARN) Study, obtained through the",
+      tags$a(href = "https://atri-biostats.github.io/A4LEARN/", "A4LEARN"),
+      paste0("R package (", a4learnSource, ", built ", a4learnDate, "). Data access is
+      described at"), tags$a(href = "https://www.a4studydata.org/", "a4studydata.org"),
+      ". The A4 PACC differs from ADNI's modified PACC. LEARN is an observational
+      cohort, not a randomized placebo arm, so combined controls are called
+      untreated pilot participants."),
     h3("Packages"),
     tags$ul(
       tags$li("Sample size/power calculations: the",
         tags$a(href = "https://CRAN.R-project.org/package=longpower", "longpower"),
         "package (Iddi and Donohue, 2022,",
         tags$a(href = "https://journal.r-project.org/articles/RJ-2022-022/", "The R Journal"), ")"),
-      tags$li("ADNI data: the", tags$a(href = "https://adni.loni.usc.edu", "ADNIMERGE2"), "package"),
+      tags$li("Repeated-measures pilot fits: the",
+        tags$a(href = "https://openpharma.github.io/mmrm/latest-tag/", "mmrm"), "package;",
+        "rate-of-change fits: the", tags$a(href = "https://CRAN.R-project.org/package=lme4", "lme4"), "package"),
+      tags$li("ADNI data: the", tags$a(href = "https://atri-biostats.github.io/ADNIMERGE2/", "ADNIMERGE2"), "package"),
+      tags$li("A4/LEARN data: the", tags$a(href = "https://atri-biostats.github.io/A4LEARN/", "A4LEARN"), "package"),
       tags$li("Dashboard interface: the",
         tags$a(href = "https://rstudio.github.io/bslib/", "bslib"), "package"),
       tags$li("Visualization: the", tags$a(href = "https://plotly.com/r/", "plotly"), "and",
@@ -68,6 +100,9 @@ about_ui <- function() {
     p("This free software service is provided with ABSOLUTELY NO WARRANTY."),
     h3("Data version"),
     p(paste0(adniSource, ", built ", adniDate)),
+    p(paste0(a4learnSource, ", built ", a4learnDate)),
+    p("Source and issues:", tags$a(href = "https://github.com/atri-biostats/power",
+      "github.com/atri-biostats/power")),
     br()
   )
 }

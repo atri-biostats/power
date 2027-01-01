@@ -38,28 +38,12 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
   sel <- adni_criteria_server("crit")
 
   # Change from baseline at 6-monthly post-baseline visits up to the study duration
-  pilot <- reactive({
-    d <- adni_pilot(sel$data(), input$outcome) %>% mutate(RID = as.character(RID))
-    d <- left_join(
-      d %>% filter(M == 0) %>% select(RID, Y),
-      d %>% filter(M > 0, M %% 6 == 0),
-      suffix = c(".bl", ""), by = "RID") %>%
-      mutate(Y.ch = Y - Y.bl) %>%
-      filter(!is.na(Y.ch)) %>%
-      # Visits with very few participants make the MMRM unestimable
-      group_by(M) %>%
-      filter(n_distinct(RID) >= adni_min_n) %>%
-      ungroup()
-    validate(need(nrow(d) > 0, "No follow-up data for the selected sample and outcome."))
-    check_min_n(d)
-    d %>% mutate(
-      Yr = factor(M / 12, levels = sort(unique(M / 12))),
-      t.index = as.integer(Yr),
-      RID = factor(RID))
-  })
+  pilot <- reactive(adni_change_data(sel$data(), input$outcome))
 
   endpoint <- reactive(as.character(sel$duration()))
 
+  # Pilot fit: depends only on the sample, outcome, model and covariance
+  # structure. Design inputs (effect, power, allocation, retention) reuse it.
   fit <- reactive({
     d <- pilot()
     validate(need(endpoint() %in% levels(d$Yr),
@@ -69,54 +53,31 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
       paste("Too few participants have more than one follow-up visit to estimate the",
         "correlation between visits. Try a longer study duration (amyloid PET is",
         "acquired about every two years).")))
-    # With one post-baseline visit the MMRM reduces to ANCOVA
-    cs <- if (multi) switch(input$structure,
-      exchangeable = corCompSymm(form = ~ t.index | RID),
-      general = corSymm(form = ~ t.index | RID),
-      ar1 = corAR1(form = ~ t.index | RID))
-    rhs <- paste(c(input$covariates, "Y.bl", if (multi) "Yr"), collapse = " + ")
-    m <- tryCatch(gls(as.formula(paste("Y.ch ~", rhs)), data = d, na.action = na.omit,
-      correlation = cs, weights = if (multi) varIdent(form = ~ 1 | Yr)),
-      error = function(e) NULL)
-    validate(need(!is.null(m), "The MMRM could not be fitted to the selected ADNI sample."))
-    m
-  }) %>% bindCache("adni-mmrm", sel$crit(), input$outcome, input$covariates, input$structure)
+    if (multi && input$structure == "ar1") validate(need(
+      equally_spaced(as.numeric(levels(d$Yr))),
+      paste("AR(1) assumes equally spaced visits, but some visits in the selected sample",
+        "had fewer than", adni_min_n, "participants and were dropped.",
+        "Choose the unstructured or compound symmetric structure.")))
+    res <- fit_pilot_mmrm(d, "Y.ch", c(input$covariates, "Y.bl"), "Yr", "RID",
+      input$structure)
+    validate(need(is.null(res$error), res$error))
+    validate(need(check_pilot_cov(res),
+      "The estimated covariance matrix is not positive definite. Try another structure or a broader sample."))
+    res
+  }) %>% bindCache("adni-mmrm", adni_version, sel$crit(), input$outcome,
+    input$covariates, input$structure)
 
   # Model-based mean change at the final visit, averaged over the baseline
   # values and covariates of the selected sample, with its standard error
   change <- reactive({
-    m <- fit(); d <- pilot()
-    nd <- d[!duplicated(d$RID), ]
-    nd$Yr <- factor(endpoint(), levels = levels(d$Yr))
-    vars <- setdiff(all.vars(formula(m)), "Y.ch")
-    nd <- nd[stats::complete.cases(nd[, vars, drop = FALSE]), ]
-    est <- mean(predict(m, newdata = nd))
-    X <- tryCatch(model.matrix(delete.response(terms(formula(m))), nd), error = function(e) NULL)
-    se <- NA_real_
-    if (!is.null(X) && identical(colnames(X), names(coef(m)))) {
-      xbar <- colMeans(X)
-      se <- sqrt(drop(t(xbar) %*% vcov(m) %*% xbar))
-    }
-    list(est = est, se = se)
+    d <- pilot()
+    pilot_contrast(fit(), d[!duplicated(d$RID), ], endpoint())
   })
 
-  sigmaa <- reactive({
-    m <- fit()
-    if (is.null(m$modelStruct$varStruct)) return(m$sigma)
-    w <- coef(m$modelStruct$varStruct, unconstrained = FALSE, allCoef = TRUE)
-    unname(m$sigma * w[endpoint()])
-  })
+  sigmaa <- reactive(unname(fit()$sd[endpoint()]))
 
-  # Full correlation matrix across all post-baseline visits
-  corr <- reactive({
-    m <- fit()
-    K <- nlevels(pilot()$Yr)
-    if (is.null(m$modelStruct$corStruct)) return(diag(K))
-    C <- full_cor(m$modelStruct$corStruct, K)
-    validate(need(min(eigen(C, symmetric = TRUE, only.values = TRUE)$values) > 1e-8,
-      "The estimated correlation matrix is not positive definite. Try another structure or a broader sample."))
-    C
-  })
+  # Correlation matrix across all post-baseline visits
+  corr <- reactive(unname(fit()$corr))
 
   times <- reactive(as.numeric(levels(pilot()$Yr)))
 
@@ -149,15 +110,11 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
   register_common_outputs(output, f, curve, f_ci = f_ci, file_stub = "adni_mmrm",
     alloc = reactive(input$lambda), groups = c("a", "b"),
     code = reactive(paste0("# Pilot estimates from the selected ADNI sample (",
-      length(unique(pilot()$RID)), " participants)\n",
+      fmt_n(length(unique(pilot()$RID))), " participants)\n",
       call_text("power.mmrm", c(args(), list(power = 0.8))))))
 
-  output$curveNote <- renderUI({
-    helpText("The band shows the sample size if the true placebo change were at either end",
-      "of its 95% confidence interval. Retention applies at each visit time.",
-      if (is.null(f_ci()$lo) || is.null(f_ci()$hi))
-        "The interval includes zero or could not be computed, so a limit is missing.")
-  })
+  output$curveNote <- renderUI(sensitivity_note(f_ci(), "placebo change",
+    "Assumed retention applies at each visit time."))
 
   output$change <- renderText(signif(change()$est, 3))
   output$changeCI <- renderText(if (is.finite(change()$se))
@@ -168,7 +125,7 @@ adni_mmrm_server <- function(id) moduleServer(id, function(input, output, sessio
     paste(outcome_label(input$outcome), "change")))
   output$countPlot <- renderPlotly(count_plot(pilot(), "Y.ch"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(), sel$criteria(), input$summaryby)))
-  output$modelFit <- renderPrint(print_gls_summary(fit(), corr(), length(unique(pilot()$RID))))
+  output$modelFit <- renderPrint(print_mmrm_summary(fit()))
 
   output$describe <- renderUI({
     struct <- c(exchangeable = "compound symmetric", general = "unstructured",
