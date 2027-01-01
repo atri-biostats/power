@@ -135,7 +135,7 @@ a4_slope_server <- function(id) moduleServer(id, function(input, output, session
   output$meanPlot <- renderPlotly(mean_plot(pilot(), "Y", a4_outcome_label(input$outcome)))
   output$countPlot <- renderPlotly(count_plot(pilot(), "Y"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(),
-    c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", "cohort", "arm"), input$summaryby, a4_criteria)))
+    c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", a4_markers, "cohort", "arm"), input$summaryby, a4_criteria)))
   output$modelFit <- renderPrint(print_lmer_summary(fit()))
   output$describe <- renderUI(p(describe_lmm(input$method),
     "Pilot variance components and the untreated slope are estimated from the selected",

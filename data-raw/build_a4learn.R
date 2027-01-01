@@ -28,13 +28,15 @@
 #                   score), value_bl (outcome-specific baseline), change,
 #                   is_bl, cdr_global_bl, and baseline characteristics:
 #                   AGE, APOE4 (observed carrier status, NA if unknown),
-#                   EDUC, SEX, CL.bl (amyloid PET Centiloid), SUVR.bl.
+#                   EDUC, SEX, CL.bl (amyloid PET Centiloid), SUVR.bl,
+#                   PTAU217.bl and PTAU217R.bl (plasma p-tau217, two assays).
 #   a4learnSource   A4LEARN package version
 #   a4learnDate     build date
 #   a4learnDownload data download date recorded in the package, if any
-#   a4learnSchema   schema version ("1")
+#   a4learnSchema   schema version ("2")
 #   a4learnRules    derivation rules (character vector)
 #   a4learnCounts   aggregate eligibility accounting (data frame of counts)
+#   a4learnMarkers  label and unit for each p-tau217 column
 
 suppressPackageStartupMessages(library(dplyr))
 
@@ -151,6 +153,48 @@ count("With a baseline global CDR", ppl %>% filter(!is.na(cdr_global_bl)))
 ppl <- ppl %>% filter(cdr_global_bl %in% 0)
 count("Baseline global CDR = 0", ppl)
 
+# Plasma p-tau217 baselines ----
+# Two assays, each the latest numeric result on or before time zero (the same
+# rule as baseline CDR). Results that are not numeric (e.g. below a limit of
+# quantification) are missing. Missing values stay missing; the app excludes
+# them only when the user narrows that criterion.
+#   PTAU217.bl  biomarker_pTau217 (the test code containing "217")
+#   PTAU217R.bl biomarker_Plasma_Roche_Results, LBTESTCD "TPP217" (Roche Elecsys)
+one_unit <- function(u, what) {
+  u <- unique(chr(u[!is.na(u) & nzchar(chr(u))]))
+  check(length(u) <= 1, paste0(what, ": more than one result unit; add a conversion."))
+  if (length(u)) u else ""
+}
+marker_bl <- function(d, day, value, col) {
+  out <- data.frame(id = chr(d$BID), day = num(d[[day]]), value = num(d[[value]])) %>%
+    filter(id %in% ppl$id, !is.na(day), !is.na(value), day <= 0) %>%
+    group_by(id) %>% slice_max(day, n = 1, with_ties = FALSE) %>% ungroup() %>%
+    select(id, value)
+  names(out)[2] <- col
+  out
+}
+pt <- g("biomarker_pTau217")
+pt_codes <- unique(chr(pt$TESTCD)[grepl("217", chr(pt$TESTCD)) | grepl("217", chr(pt$TEST))])
+check(length(pt_codes) == 1, paste0("biomarker_pTau217: expected one p-tau217 test code, found ",
+  length(pt_codes), "; set it explicitly in the build script."))
+pt <- pt[chr(pt$TESTCD) %in% pt_codes, ]
+pt_lab <- unique(chr(pt$NAM[!is.na(pt$NAM) & nzchar(chr(pt$NAM))]))
+pt_unit <- one_unit(pt$ORRESU, "biomarker_pTau217")
+ro <- g("biomarker_Plasma_Roche_Results")
+ro <- ro[chr(ro$LBTESTCD) %in% "TPP217", ]
+check(nrow(ro) > 0, "biomarker_Plasma_Roche_Results: no TPP217 rows.")
+ro_unit <- one_unit(ro$LABORESU, "biomarker_Plasma_Roche_Results TPP217")
+ppl <- ppl %>%
+  left_join(marker_bl(pt, "COLLECTION_DATE_DAYS_T0", "ORRES", "PTAU217.bl"), by = "id") %>%
+  left_join(marker_bl(ro, "LABD_DAYS_T0", "LABRESN", "PTAU217R.bl"), by = "id")
+a4learnMarkers <- list(
+  PTAU217.bl = list(label = paste0("Plasma p-tau217 (",
+    if (length(pt_lab) == 1) pt_lab else "A4LEARN pTau217 file", ")"), unit = pt_unit),
+  PTAU217R.bl = list(label = "Plasma p-tau217 (Roche Elecsys)", unit = ro_unit))
+marker_counts <- ppl %>% group_by(cohort) %>%
+  summarise(across(c(CL.bl, PTAU217.bl, PTAU217R.bl), ~ sum(!is.na(.x))), participants = n(),
+    .groups = "drop") %>% as.data.frame()
+
 # Outcomes ----
 codes_seen <- unique(chr(adqs$QSTESTCD))
 present <- unlist(lapply(outcome_codes, function(cand) cand[cand %in% codes_seen][1]))
@@ -210,7 +254,8 @@ a4learn <- qs %>%
     arm = factor(arm, c("Placebo", "Solanezumab", "LEARN")),
     phase = factor(phase, c("original", "extension")),
     outcome = factor(outcome, names(present)), visit, weeks, years, nominal_years,
-    value, value_bl, change, is_bl, cdr_global_bl, AGE, APOE4, EDUC, SEX, CL.bl, SUVR.bl) %>%
+    value, value_bl, change, is_bl, cdr_global_bl, AGE, APOE4, EDUC, SEX, CL.bl, SUVR.bl,
+    PTAU217.bl, PTAU217R.bl) %>%
   arrange(id, outcome, years) %>%
   as.data.frame()
 
@@ -223,7 +268,7 @@ a4learnCounts <- bind_rows(counts)
 a4learnSource <- paste("A4LEARN", as.character(packageVersion("A4LEARN")))
 a4learnDate <- format(Sys.Date())
 a4learnDownload <- tryCatch(as.character(g("data_download_date")), error = function(e) NA_character_)
-a4learnSchema <- "1"
+a4learnSchema <- "2"
 a4learnRules <- c(
   "Participants: enrolled A4 modified ITT (MITTFL = 1) and all enrolled LEARN; screen failures excluded.",
   "Eligibility: baseline global CDR (cdr$CDGLOBAL, latest on or before time zero) equal to 0. Later progression is kept.",
@@ -232,7 +277,10 @@ a4learnRules <- c(
   "Phase: visits_datadic VISITGROUP by SUBSTUDY and AVISIT. Original = A4 visit <= 66 or its LEARN equivalent; extension = later visits. Screening and unscheduled visits dropped except baseline rows. AVISIT codes not in the dictionary: 6-66 original, 67-699 extension, others dropped.",
   "Time: ADURW weeks from the outcome's baseline, years = weeks * 7 / 365.25; nominal time is the median per cohort, outcome and visit.",
   "Duplicates: one record per participant, outcome and visit (analysis flag, then earliest).",
-  "APOE4: observed carrier status (APOEGNPRSNFLG); missing genotype stays missing.")
+  "APOE4: observed carrier status (APOEGNPRSNFLG); missing genotype stays missing.",
+  paste0("Plasma p-tau217: latest numeric result on or before time zero, from biomarker_pTau217 (",
+    if (nzchar(pt_unit)) pt_unit else "unit not recorded", ") and Roche Elecsys TPP217",
+    if (nzchar(ro_unit)) paste0(" (", ro_unit, ")"), "; non-numeric results are missing."))
 
 sup <- function(x) ifelse(x < min_cell, paste0("<", min_cell), as.character(x))
 sink("output/a4learn_build_report.txt")
@@ -243,6 +291,9 @@ cat("\nOutcomes skipped (code not in ADQS):", if (length(skipped)) paste(skipped
 cat("Duplicate visit records resolved:", sup(n_dup), "\n")
 cat("AVISIT codes not in visits_datadic, phase by visit number:",
   if (length(rule_codes)) paste(rule_codes, collapse = ", ") else "none", "\n")
+cat("\nParticipants with a baseline biomarker value, by cohort\n")
+print(transform(marker_counts, CL.bl = sup(CL.bl), PTAU217.bl = sup(PTAU217.bl),
+  PTAU217R.bl = sup(PTAU217R.bl), participants = sup(participants)), row.names = FALSE)
 cat("\nParticipants with follow-up by outcome, cohort and phase\n")
 fu <- a4learn %>% filter(!is_bl) %>% group_by(outcome, cohort, phase) %>%
   summarise(participants = n_distinct(id), last_year_10plus = {
@@ -253,6 +304,6 @@ cat("\nRules\n"); cat(paste("-", a4learnRules), sep = "\n")
 sink()
 
 save(a4learn, a4learnSource, a4learnDate, a4learnDownload, a4learnSchema, a4learnRules,
-  a4learnCounts, file = out)
+  a4learnCounts, a4learnMarkers, file = out)
 message("Wrote ", out, " and output/a4learn_build_report.txt")
 invisible(NULL)

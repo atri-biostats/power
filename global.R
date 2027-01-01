@@ -52,12 +52,12 @@ adni_version <- paste(adniSource, adniDate)
 # outcome x visit) and provenance objects; see the build script.
 local({
   x <- load_pilot(Sys.getenv("POWER_A4LEARN_DATA", "a4learn.rdata"),
-    c("a4learn", "a4learnSource", "a4learnDate", "a4learnSchema", "a4learnRules"),
+    c("a4learn", "a4learnSource", "a4learnDate", "a4learnSchema", "a4learnRules", "a4learnMarkers"),
     c("id", "cohort", "arm", "phase", "outcome", "visit", "years", "nominal_years",
       "value", "value_bl", "change", "is_bl", "cdr_global_bl", "AGE", "APOE4", "EDUC",
-      "SEX", "CL.bl"), "A4/LEARN")
-  if (x$ok && !identical(as.character(x$a4learnSchema), "1")) {
-    message("A4/LEARN pilot file has schema ", x$a4learnSchema, "; this app expects 1. ",
+      "SEX", "CL.bl", "PTAU217.bl", "PTAU217R.bl"), "A4/LEARN")
+  if (x$ok && !identical(as.character(x$a4learnSchema), "2")) {
+    message("A4/LEARN pilot file has schema ", x$a4learnSchema, "; this app expects 2. ",
       "Its pages are disabled; rebuild with data-raw/build_a4learn.R.")
     x <- list(ok = FALSE)
   }
@@ -66,6 +66,7 @@ local({
   a4learnSource <<- if (x$ok) x$a4learnSource else "A4/LEARN data not loaded"
   a4learnDate <<- if (x$ok) x$a4learnDate else NA
   a4learnRules <<- if (x$ok) x$a4learnRules else character()
+  a4learnMarkers <<- if (x$ok) x$a4learnMarkers else list()
 })
 a4_version <- paste(a4learnSource, a4learnDate)
 

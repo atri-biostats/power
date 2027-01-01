@@ -22,14 +22,24 @@ a4_populations <- c("A4 (elevated amyloid)" = "A4",
 a4_covariates <- c("Age" = "AGE", "Education" = "EDUC", "Sex" = "SEX",
   "APOE4 carrier" = "APOE4", "Amyloid PET (Centiloid)" = "CL.bl")
 
+# Plasma p-tau217 baseline columns; labels and units come from the pilot file
+a4_markers <- c("PTAU217.bl", "PTAU217R.bl")
+a4_marker_label <- function(col, unit = TRUE) {
+  m <- a4learnMarkers[[col]]
+  if (is.null(m)) return(col)
+  if (unit && nzchar(m$unit %||% "")) paste0(m$label, ", ", m$unit) else m$label
+}
+
 a4_criteria <- c("Age" = "AGE", "Education" = "EDUC", "Sex" = "SEX",
-  "APOE4" = "APOE4", "Amyloid PET (Centiloid)" = "CL.bl", "Cohort" = "cohort",
-  "Treatment" = "arm")
+  "APOE4" = "APOE4", "Amyloid PET (Centiloid)" = "CL.bl",
+  setNames(a4_markers, vapply(a4_markers, a4_marker_label, "", unit = FALSE)),
+  "Cohort" = "cohort", "Treatment" = "arm")
 
 if (a4_available) local({
   stopifnot(all(a4learn$cdr_global_bl == 0))
   b <- a4learn[!duplicated(a4learn$id), ]
-  a4_ranges <<- list(AGE = rng_of(b$AGE), EDUC = rng_of(b$EDUC), CL.bl = rng_of(b$CL.bl))
+  a4_ranges <<- c(list(AGE = rng_of(b$AGE), EDUC = rng_of(b$EDUC), CL.bl = rng_of(b$CL.bl)),
+    lapply(setNames(a4_markers, a4_markers), function(v) rng_of(b[[v]], 2)))
   a4_outcomes <<- {
     o <- levels(droplevels(factor(a4learn$outcome)))
     setNames(o, ifelse(o %in% names(a4_outcome_labels), a4_outcome_labels[o], o))
@@ -117,8 +127,8 @@ a4_change_data <- function(d) {
   vt <- tapply(d$years, d$visit, stats::median)
   lv <- names(sort(vt))
   d$visit <- factor(d$visit, levels = lv)
-  d$vyears <- round(unname(vt[as.character(d$visit)]), 2)
-  attr(d, "visit_years") <- round(unname(vt[lv]), 2)
+  d$vyears <- round(as.numeric(vt[as.character(d$visit)]), 2)
+  attr(d, "visit_years") <- round(as.numeric(vt[lv]), 2)
   attr(d, "counts") <- counts
   d
 }

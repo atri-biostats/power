@@ -41,12 +41,57 @@ test_that("population, treatment and phase rules select the intended records", {
   expect_true(all(diff(attr(d, "counts")) <= 0))
 })
 
+test_that("biomarker criteria select across A4 and LEARN", {
+  for (v in a4_markers) {
+    expect_true(v %in% a4_criteria)
+    r <- a4_ranges[[v]]
+    cut <- stats::median(a4learn[[v]], na.rm = TRUE)
+    crit <- base_crit(population = "both", criteria = v)
+    crit[[v]] <- c(cut, r[2])
+    d <- a4_filter(a4learn, crit)
+    expect_true(all(!is.na(d[[v]]) & d[[v]] >= cut), info = v)
+    # Full range keeps participants with a missing value
+    crit[[v]] <- r
+    expect_equal(length(unique(a4_filter(a4learn, crit)$id)),
+      length(unique(a4_filter(a4learn, base_crit(population = "both"))$id)), info = v)
+  }
+  # Thresholds on two markers combine; a low Centiloid cut reaches LEARN
+  crit <- base_crit(population = "both", criteria = c("CL.bl", a4_markers[2]))
+  crit$CL.bl <- c(stats::quantile(a4learn$CL.bl[a4learn$cohort == "LEARN"], 0.5, na.rm = TRUE),
+    a4_ranges$CL.bl[2])
+  crit[[a4_markers[2]]] <- a4_ranges[[a4_markers[2]]]
+  d <- a4_filter(a4learn, crit)
+  expect_true(all(c("A4", "LEARN") %in% d$cohort))
+})
+
+test_that("A4/LEARN pages run with a pooled p-tau217 selection", {
+  testServer(a4_mmrm_server, {
+    v <- a4_markers[2]
+    inp <- a4_crit(`crit-population` = "both", `crit-criteria` = v)
+    inp[[paste0("crit-", v)]] <- unname(c(stats::quantile(a4learn[[v]], 0.3, na.rm = TRUE),
+      a4_ranges[[v]][2]))
+    do.call(session$setInputs, c(inp,
+      list(outcome = "PACC", covariates = NULL, structure = "exchangeable", pchange = 30,
+        power = c(50, 95), lambda = 1, alpha = 0.05, alternative = "two.sided",
+        retentionA = 80, retentionB = 80, shape = "linear", summaryby = "cohort")))
+    settle(session)
+    expect_true(renders(output$n80))
+    expect_true(all(!is.na(pilot()[[v]])))
+  })
+})
+
 test_that("change data exclude baseline responses and sparse visits", {
   p <- a4_pilot(a4_filter(a4learn, base_crit()), "PACC")
   cd <- a4_change_data(p)
   expect_false(any(cd$is_bl))
   expect_true(all(table(droplevels(cd$visit)[!duplicated(paste(cd$pid, cd$visit))]) >= adni_min_n))
   expect_false(is.unsorted(attr(cd, "visit_years")))
+  # Plots must build through plotly (a 1-d array time column used to break ribbons)
+  expect_true(is.numeric(cd$vyears) && is.null(dim(cd$vyears)))
+  for (y in c("Y.ch")) {
+    expect_true(renders(plotly::plotly_build(mean_plot(cd, y, "PACC"))))
+    expect_true(renders(plotly::plotly_build(count_plot(cd, y))))
+  }
 })
 
 test_that("A4/LEARN slope page: methods, code, solanezumab sensitivity", {

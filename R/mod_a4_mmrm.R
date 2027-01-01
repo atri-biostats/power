@@ -123,7 +123,7 @@ a4_mmrm_server <- function(id) moduleServer(id, function(input, output, session)
     paste(a4_outcome_label(input$outcome), "change")))
   output$countPlot <- renderPlotly(count_plot(pilot(), "Y.ch"))
   output$baseline <- renderUI(baseline_html(baseline_table(pilot(),
-    c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", "cohort", "arm"), input$summaryby, a4_criteria)))
+    c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", a4_markers, "cohort", "arm"), input$summaryby, a4_criteria)))
   output$modelFit <- renderPrint(print_mmrm_summary(fit()))
   output$describe <- renderUI(p(paste0("Sample size/power for a mixed model of repeated ",
     "measures (longpower::power.mmrm) with ", tolower(varCov[input$structure]),

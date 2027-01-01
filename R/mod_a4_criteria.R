@@ -16,7 +16,7 @@ a4_criteria_ui <- function(id) {
       value = min(4.5, a4_max_years), step = 0.5),
     helpText("Baseline CDR Global = 0 is required for every participant in this section."),
     selectizeInput(ns("criteria"), "Other criteria in use",
-      choices = a4_criteria[c("Age", "Education", "Sex", "APOE4", "Amyloid PET (Centiloid)")],
+      choices = a4_criteria[a4_criteria %in% c("AGE", "EDUC", "SEX", "APOE4", "CL.bl", a4_markers)],
       selected = character(), multiple = TRUE, options = list(plugins = list("remove_button"))),
     accordion(multiple = TRUE, open = FALSE,
       accordion_panel("Demographics and APOE",
@@ -25,11 +25,16 @@ a4_criteria_ui <- function(id) {
           selected = a4_sex_levels, inline = TRUE),
         checkboxGroupInput(ns("APOE4"), "APOE4 (observed genotype)", inline = TRUE,
           choices = c("Carrier", "Non-carrier"), selected = c("Carrier", "Non-carrier"))),
-      accordion_panel("Amyloid",
+      accordion_panel("Amyloid and p-tau217",
         sl("CL.bl", "Amyloid PET (Centiloid, A4 screening scan)", 1),
-        helpText("Centiloids come from the A4 florbetapir scan. ADNI cutpoints do not apply."))),
+        helpText("Centiloids come from the A4 florbetapir scan. ADNI cutpoints do not apply."),
+        tagList(lapply(a4_markers, function(v) sl(v, a4_marker_label(v), 0.01))),
+        helpText("Plasma p-tau217 is the latest result on or before baseline. The two assays",
+          "use different scales; thresholds do not transfer between them or from ADNI."))),
     helpText("A criterion applies only when it is in use and narrowed. Participants missing",
-      "a measure are excluded once its criterion is narrowed.")
+      "a measure are excluded once its criterion is narrowed. Biomarker criteria apply",
+      "across A4 and LEARN; choose the pooled population to select on them over the",
+      "full range of both studies.")
   )
 }
 

@@ -11,7 +11,8 @@ Add an A4/LEARN preclinical pilot-data section parallel to ADNI, move marginal r
 - Repository: `atri-biostats/power`, branch `feature/a4learn-mmrm` (from `master` at `8dc869a`). Not pushed.
 - Commit `959fbf4`: tracks `R/`, `tests/` and `.github/`. These were in the local checkout and the deployed bundle but had never been committed, so a fresh clone of `master` could not launch.
 - Commit `639f113`: mmrm adapter, ADNI migration, A4/LEARN builder and pages, tests, docs.
-- Follow-up commit: phase from the visit dictionary, LEARN later follow-up without solanezumab, heterogeneous Toeplitz option, real-data build and tests.
+- Commit `ba77fc9`: phase from the visit dictionary, LEARN later follow-up without solanezumab, heterogeneous Toeplitz option, real-data build and tests.
+- Follow-up commit: plasma p-tau217 filters across A4 and LEARN (pilot file schema 2) and an A4 plot fix.
 - Deployment record: `rsconnect/shinyapps.io/atrihub/power.dcf` has account `atrihub`, app ID 2791729, URL https://atrihub.shinyapps.io/power/. It is gitignored and left unchanged. Hosted build outcome not inspected.
 
 ## Changed and new files
@@ -48,15 +49,16 @@ Add an A4/LEARN preclinical pilot-data section parallel to ADNI, move marginal r
   - Outcomes are raw `ADQS$QSSTRESN` (QSTESTCD PACC, CDRSB, MMSE, CFITOTAL), with an outcome-specific baseline taken from the `QSBLFL = "Y"` row. Michael confirmed PACC baseline 006 and CFI baseline 001 match the study rules.
   - Change is computed from that baseline. The MMRM uses post-baseline rows only, adjusting for baseline (no deterministic zero response).
   - Time is ADURW weeks from the outcome's baseline × 7 / 365.25. Nominal visit time is the median for each cohort, outcome and visit code.
-  - Pooled A4 + LEARN is an empirical-mixture fit with no cohort adjustment, and it is labelled that way.
+  - Pooled A4 + LEARN is an empirical-mixture fit with no cohort adjustment, and it is labelled that way. Michael decided (2027-01-01) that biomarker-defined populations are handled by filtering only: no marker-by-time interaction terms and no reweighting to a screened population.
+- **A4/LEARN biomarker filters.** Amyloid PET (Centiloid), plasma p-tau217 from `biomarker_pTau217` (`PTAU217.bl`, U/mL) and Roche Elecsys `TPP217` (`PTAU217R.bl`, pg/mL) are baseline filters that apply to A4, LEARN or both. Each p-tau217 value is the latest numeric result on or before time zero; non-numeric results are missing. As with other criteria, missing values are excluded only once a criterion is narrowed. The pTau217 file had no single lab name, so it is labelled by file and unit.
 - **Toeplitz.** gls has no Toeplitz class, so the A4 primary analysis used `corARMA(p = visits - 1)` as a stand-in (Michael). An AR(K - 1) correlation over K visits is a general stationary correlation by lag, so mmrm `toeph` fits the same structure directly. It is the A4/LEARN MMRM default and an option on the ADNI page. The spline pilot model is still not implemented.
 
 ## Checks run
 
-- `Rscript tests/testthat.R`: FAIL 0 | WARN 0 | SKIP 0 | PASS 154, both with the synthetic A4/LEARN fixture and with the real `a4learn.rdata` (`POWER_A4LEARN_DATA`), using real `adni.rdata`. Availability is covered with none, ADNI only, A4/LEARN only, both, and malformed files. Every covariance structure, including Toeplitz, is fit on both studies.
-- `Rscript data-raw/build_a4learn.R` ran on A4LEARN (exit 0). All four outcome codes were found. Aggregate accounting is in `output/a4learn_build_report.txt`, whose tables show as placeholders under the local print mask.
+- `Rscript tests/testthat.R`: FAIL 0 | WARN 0 | SKIP 0 | PASS 166, both with the synthetic A4/LEARN fixture and with the real `a4learn.rdata` (`POWER_A4LEARN_DATA`), using real `adni.rdata`. Availability is covered with none, ADNI only, A4/LEARN only, both, and malformed files. Every covariance structure, including Toeplitz, is fit on both studies.
+- `Rscript data-raw/build_a4learn.R` ran on A4LEARN (exit 0). All four outcome codes were found. Both p-tau217 assays have at least 10 baseline values in each cohort. Aggregate accounting is in `output/a4learn_build_report.txt`, whose tables show as placeholders under the local print mask.
 - GLS and mmrm agreement on real ADNI (`validation/compare_gls_mmrm.R`; 256 scenarios: 4 presets × 4 outcomes × 2 durations × 4 structures × ±age): see below.
-- Earlier pass: the browser showed both A4/LEARN pages rendering with the synthetic fixture. The real-data pages were not viewed, because they show data-derived output.
+- Browser with the synthetic fixture: the p-tau217 sliders render. The server log showed the A4 mean-change plot failing in plotly, because the visit-time column was a one-dimensional array; this was also present in the earlier pass. Fixed, with a test that builds the plots through plotly. The real-data pages were not viewed, because they show data-derived output.
 
 ## Validation results (ADNI, GLS versus mmrm)
 
