@@ -50,6 +50,9 @@ adsl <- g("ADSL") %>%
     APOE4 = stringr::str_count(as.character(APOE), "4"),
     MMSE.bl = num(MMSCORE),
     CDRSB.bl = num(CDRSB),
+    # Global CDR at baseline; 1, 2 and 3 are grouped so no small level shows alone
+    CDGLOBAL.bl = factor(cut(num(CDGLOBAL), c(-Inf, 0.25, 0.75, Inf),
+      labels = c("0", "0.5", "1 or more")), levels = c("0", "0.5", "1 or more")),
     LDELTOTAL.bl = num(LDELTOTL)
   )
 check(!anyNA(adsl$RID), "ADSL: some USUBJID values did not convert to RID.")

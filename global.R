@@ -7,18 +7,68 @@ library(ggplot2)
 library(dplyr)
 library(longpower)
 library(lme4)
-library(nlme)
 
-# ADNI data ----
-# Built offline from ADNIMERGE2 by data-raw/build_adni.R. The path can be
-# overridden with the POWER_ADNI_DATA environment variable. Provides `adni`
-# (long format: one row per participant x outcome x visit), `adniDate` and
-# `adniSource`. Without it the app runs with the ADNI tabs disabled.
-adni_path <- Sys.getenv("POWER_ADNI_DATA", "adni.rdata")
-adni_available <- file.exists(adni_path)
-if (adni_available) load(adni_path) else {
-  adni <- NULL; adniDate <- NA; adniSource <- "ADNI data not loaded"
+# Pilot data ----
+# Each study's pilot file is prepared offline (data-raw/) and loaded into an
+# isolated environment, then checked. A missing or malformed file disables
+# only that study's pages; the manual calculators always work.
+load_pilot <- function(path, objects, required_cols, label) {
+  if (!file.exists(path)) return(list(ok = FALSE, reason = "missing"))
+  env <- new.env(parent = emptyenv())
+  res <- tryCatch({
+    load(path, envir = env)
+    miss <- setdiff(objects, ls(env))
+    if (length(miss)) stop("missing objects: ", paste(miss, collapse = ", "))
+    d <- env[[objects[1]]]
+    if (!is.data.frame(d) || !nrow(d)) stop("the data object is not a non-empty data frame")
+    cols <- setdiff(required_cols, names(d))
+    if (length(cols)) stop("missing columns: ", paste(cols, collapse = ", "))
+    NULL
+  }, error = function(e) conditionMessage(e))
+  if (!is.null(res)) {
+    message(label, " pilot file ", path, " could not be used (", res, "). ",
+      "Its pages are disabled; see README.md to rebuild it.")
+    return(list(ok = FALSE, reason = "malformed"))
+  }
+  c(list(ok = TRUE), as.list(env))
 }
+
+# ADNI: built from ADNIMERGE2 by data-raw/build_adni.R. Override the path
+# with POWER_ADNI_DATA. Provides `adni` (one row per participant x outcome x
+# visit), `adniDate` and `adniSource`.
+local({
+  x <- load_pilot(Sys.getenv("POWER_ADNI_DATA", "adni.rdata"),
+    c("adni", "adniDate", "adniSource"),
+    c("RID", "PARAM", "M", "Years.bl", "AVAL", "DX.bl", "AMYSTAT.bl", "CDGLOBAL.bl"), "ADNI")
+  adni_available <<- x$ok
+  adni <<- if (x$ok) x$adni
+  adniDate <<- if (x$ok) x$adniDate else NA
+  adniSource <<- if (x$ok) x$adniSource else "ADNI data not loaded"
+})
+adni_version <- paste(adniSource, adniDate)
+
+# A4/LEARN: built from A4LEARN by data-raw/build_a4learn.R. Override the path
+# with POWER_A4LEARN_DATA. Provides `a4learn` (one row per participant x
+# outcome x visit) and provenance objects; see the build script.
+local({
+  x <- load_pilot(Sys.getenv("POWER_A4LEARN_DATA", "a4learn.rdata"),
+    c("a4learn", "a4learnSource", "a4learnDate", "a4learnSchema", "a4learnRules", "a4learnMarkers"),
+    c("id", "cohort", "arm", "phase", "outcome", "visit", "years", "nominal_years",
+      "value", "value_bl", "change", "is_bl", "cdr_global_bl", "AGE", "APOE4", "EDUC",
+      "SEX", "CL.bl", "PTAU217.bl", "PTAU217R.bl", "AB4240R.bl", "GFAPR.bl", "NFLR.bl"), "A4/LEARN")
+  if (x$ok && !identical(as.character(x$a4learnSchema), "3")) {
+    message("A4/LEARN pilot file has schema ", x$a4learnSchema, "; this app expects 3. ",
+      "Its pages are disabled; rebuild with data-raw/build_a4learn.R.")
+    x <- list(ok = FALSE)
+  }
+  a4_available <<- x$ok
+  a4learn <<- if (x$ok) x$a4learn
+  a4learnSource <<- if (x$ok) x$a4learnSource else "A4/LEARN data not loaded"
+  a4learnDate <<- if (x$ok) x$a4learnDate else NA
+  a4learnRules <<- if (x$ok) x$a4learnRules else character()
+  a4learnMarkers <<- if (x$ok) x$a4learnMarkers else list()
+})
+a4_version <- paste(a4learnSource, a4learnDate)
 
 # Milliseconds to wait after the last criteria change before refitting
 adni_debounce_ms <- getOption("power.debounce", 500)
@@ -33,7 +83,8 @@ methods <- c(
 varCov <- c(
   exchangeable = "Compound symmetric, heterogeneous",
   general = "Unstructured, heterogeneous",
-  ar1 = "AR1, heterogeneous"
+  ar1 = "AR1, heterogeneous",
+  toeplitz = "Toeplitz, heterogeneous"
 )
 
 # Grids ----
@@ -66,17 +117,20 @@ curve_pw <- function(f, Ns) {
   dat[is.finite(dat$power), ]
 }
 
-# Sample size curve with a band from the pilot uncertainty. `f_lo` and
-# `f_hi` use the ends of the 95% CI of the placebo change; either may be NULL
-# when that end of the interval is zero or of the opposite sign.
+# Sample size curve with a sensitivity range from uncertainty in the pilot
+# decline only. `f_lo` and `f_hi` use the ends of the 95% CI of the reference
+# slope or change, holding covariance, retention and all other assumptions
+# fixed; it is not a confidence interval for the required N. Either may be
+# NULL when that end of the interval is zero or of the opposite sign, and the
+# range is then reported as not estimable.
 curve_ss_ci <- function(f, f_lo, f_hi, power_pct) {
   force(f); force(f_lo); force(f_hi)
   est <- function(g) if (is.null(g)) rep(NA_real_, length(power_pct)) else
     vapply(power_pct, function(p) safe_point(g(power = p / 100)$N), numeric(1))
   N <- est(f); a <- est(f_lo); b <- est(f_hi)
   dat <- data.frame(power = power_pct, N = N,
-    N_lower = suppressWarnings(pmin(a, b)), N_upper = suppressWarnings(pmax(a, b)))
-  if (is.null(f_lo) || is.null(f_hi)) dat$N_upper <- NA
+    N_sens_low = suppressWarnings(pmin(a, b)), N_sens_high = suppressWarnings(pmax(a, b)))
+  if (is.null(f_lo) || is.null(f_hi)) dat$N_sens_high <- NA
   dat[is.finite(dat$N), ]
 }
 
@@ -84,14 +138,14 @@ power_curve_plot <- function(dat, title = NULL) {
   validate(need(nrow(dat) > 0,
     "longpower could not compute any point on this curve. Check the inputs."))
   p <- plot_ly()
-  if (all(c("N_lower", "N_upper") %in% names(dat))) {
-    band <- dat[is.finite(dat$N_lower) & is.finite(dat$N_upper), ]
+  if (all(c("N_sens_low", "N_sens_high") %in% names(dat))) {
+    band <- dat[is.finite(dat$N_sens_low) & is.finite(dat$N_sens_high), ]
     if (nrow(band) > 1) {
-      p <- p %>% add_trace(x = c(band$N_lower, rev(band$N_upper)),
+      p <- p %>% add_trace(x = c(band$N_sens_low, rev(band$N_sens_high)),
         y = c(band$power, rev(band$power)), type = "scatter", mode = "lines",
         fill = "toself", fillcolor = "rgba(153,0,0,0.15)",
         line = list(color = "transparent"), hoverinfo = "skip",
-        name = "95% CI of pilot estimate")
+        name = "Sensitivity range from uncertainty in pilot decline")
     }
   }
   p %>%
@@ -120,10 +174,10 @@ fmt_N <- function(N) ifelse(is.finite(N), format(N, big.mark = ","), "not availa
 
 n_range_text <- function(f_lo, f_hi, power) {
   force(f_lo); force(f_hi)
-  if (is.null(f_lo) || is.null(f_hi)) return("95% CI: upper limit unbounded")
+  if (is.null(f_lo) || is.null(f_hi)) return("Sensitivity range: not estimable (pilot interval includes zero)")
   r <- sort(c(n_for_power(f_lo, power), n_for_power(f_hi, power)))
-  if (length(r) < 2) return("95% CI: not available")
-  paste0("Total N 95% CI: ", fmt_N(r[1]), " to ", fmt_N(r[2]))
+  if (length(r) < 2) return("Sensitivity range: not available")
+  paste0("Sensitivity range: ", fmt_N(r[1]), " to ", fmt_N(r[2]))
 }
 
 # Two-column summary table; NULL entries are dropped
@@ -257,6 +311,7 @@ adni_criteria <- c(
   "Age" = "AGE",
   "APOE4" = "APOE4",
   "Diagnosis" = "DX.bl",
+  "CDR Global" = "CDGLOBAL.bl",
   "Amyloid status" = "AMYSTAT.bl",
   "Amyloid PET (Centiloid)" = "CL.bl",
   "Plasma %p-tau217" = "PTAU217.bl",
@@ -295,15 +350,17 @@ if (adni_available) local({
 
 adni_dx_levels <- if (adni_available) levels(adni$DX.bl)
 adni_amy_levels <- if (adni_available) levels(adni$AMYSTAT.bl)
+adni_cdr_levels <- if (adni_available) levels(adni$CDGLOBAL.bl)
 
 # Population presets: rough approximations of recent trial criteria, using
 # the measures available here. Criteria not listed are reset to the full range.
 adni_presets <- list(
   "All participants" = list(),
-  "Preclinical AD (A4-like): CN, elevated amyloid, age 65-85, MMSE 25-30" =
-    list(dx = "CN", amy = "Elevated", AGE = c(65, 85), MMSE.bl = c(25, 30)),
-  "Early AD (Clarity AD-like): MCI or dementia, elevated amyloid, age 50-90, MMSE 22-30" =
-    list(dx = c("MCI", "DEM"), amy = "Elevated", AGE = c(50, 90), MMSE.bl = c(22, 30)),
+  "Preclinical AD (A4-like): CN, CDR Global 0, elevated amyloid, age 65-85, MMSE 25-30" =
+    list(dx = "CN", cdr = "0", amy = "Elevated", AGE = c(65, 85), MMSE.bl = c(25, 30)),
+  "Early AD (Clarity AD-like): MCI or dementia, CDR Global 0.5 or more, elevated amyloid, age 50-90, MMSE 22-30" =
+    list(dx = c("MCI", "DEM"), cdr = c("0.5", "1 or more"), amy = "Elevated", AGE = c(50, 90),
+      MMSE.bl = c(22, 30)),
   "MCI with elevated amyloid" = list(dx = "MCI", amy = "Elevated")
 )
 
@@ -318,7 +375,7 @@ in_range <- function(x, rng, full) {
 }
 
 # Apply inclusion/exclusion criteria. `crit` has elements criteria (selected
-# column names), duration (years), dx, amy, apoe, and one slider range per
+# column names), duration (years), dx, cdr, amy, apoe, and one slider range per
 # numeric criterion, named by column.
 adni_filter <- function(data, crit) {
   sel <- crit$criteria
@@ -330,6 +387,9 @@ adni_filter <- function(data, crit) {
   }
   if ("DX.bl" %in% sel && !setequal(crit$dx, adni_dx_levels)) {
     keep <- keep & data$DX.bl %in% crit$dx
+  }
+  if ("CDGLOBAL.bl" %in% sel && !setequal(crit$cdr, adni_cdr_levels)) {
+    keep <- keep & data$CDGLOBAL.bl %in% crit$cdr
   }
   if ("AMYSTAT.bl" %in% sel && !setequal(crit$amy, adni_amy_levels)) {
     keep <- keep & data$AMYSTAT.bl %in% crit$amy
@@ -350,7 +410,33 @@ adni_pilot <- function(data, outcome) {
   validate(need(nrow(data) > 0, "No follow-up data for the selected sample and outcome."))
   data$Y <- data$AVAL
   data$RID <- factor(data$RID)
+  # Study-neutral columns used by the shared summaries: participant key and
+  # nominal visit time in years
+  data$pid <- as.character(data$RID)
+  data$vyears <- data$M / 12
   droplevels(data)
+}
+
+# Change from baseline at 6-monthly post-baseline visits for the ADNI MMRM.
+# Visits with fewer than adni_min_n participants are dropped (they make the
+# MMRM unestimable and could not be displayed).
+adni_change_data <- function(data, outcome) {
+  d <- adni_pilot(data, outcome) %>% mutate(RID = as.character(RID))
+  d <- left_join(
+    d %>% filter(M == 0) %>% select(RID, Y),
+    d %>% filter(M > 0, M %% 6 == 0),
+    suffix = c(".bl", ""), by = "RID") %>%
+    mutate(Y.ch = Y - Y.bl) %>%
+    filter(!is.na(Y.ch)) %>%
+    group_by(M) %>%
+    filter(n_distinct(RID) >= adni_min_n) %>%
+    ungroup()
+  validate(need(nrow(d) > 0, "No follow-up data for the selected sample and outcome."))
+  check_min_n(d)
+  d %>% mutate(
+    Yr = factor(M / 12, levels = sort(unique(M / 12))),
+    t.index = as.integer(Yr),
+    RID = factor(RID))
 }
 
 # Disclosure control ----
@@ -362,7 +448,7 @@ fmt_num <- function(x) formatC(x, digits = 1, format = "f", big.mark = ",")
 
 # Participant count for a pilot data set, with a guard for small samples
 check_min_n <- function(dat) {
-  n <- length(unique(dat$RID))
+  n <- length(unique(dat$pid))
   validate(need(n >= adni_min_n, paste("Fewer than", adni_min_n,
     "participants meet the selected criteria. Broaden the criteria or lengthen the study.")))
   n
@@ -372,20 +458,24 @@ check_min_n <- function(dat) {
 visit_summary <- function(dat, y) {
   dat %>%
     filter(!is.na(.data[[y]])) %>%
-    group_by(M) %>%
-    summarise(n = n_distinct(RID), mean = mean(.data[[y]]),
+    group_by(Years = vyears) %>%
+    summarise(n = n_distinct(pid), mean = mean(.data[[y]]),
       se = sd(.data[[y]]) / sqrt(n()), .groups = "drop") %>%
     filter(n >= adni_min_n) %>%
-    mutate(Years = M / 12, lower = mean - 1.96 * se, upper = mean + 1.96 * se)
+    mutate(lower = mean - 1.96 * se, upper = mean + 1.96 * se)
 }
 
 small_visit_note <- function(dat, y) {
   shown <- nrow(visit_summary(dat, y))
-  total <- length(unique(dat$M[!is.na(dat[[y]])]))
+  total <- length(unique(dat$vyears[!is.na(dat[[y]])]))
   if (total > shown) paste0("Visits with fewer than ", adni_min_n,
     " participants are not shown.") else ""
 }
 
+# Observed mean and 95% CI by visit. The number of participants with data at
+# each visit is printed in the bottom margin, below the axis title, like a
+# risk table. Visits with fewer than adni_min_n participants are dropped by
+# visit_summary(). Offsets are in pixels so the row stays put at any height.
 mean_plot <- function(dat, y, ylab) {
   vs <- visit_summary(dat, y)
   validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
@@ -395,30 +485,27 @@ mean_plot <- function(dat, y, ylab) {
     geom_ribbon(aes(ymin = lower, ymax = upper, group = 1), alpha = 0.2) +
     geom_line(aes(group = 1)) + geom_point() + theme_bw() +
     xlab("Years from baseline") + ylab(paste(ylab, "(mean, 95% CI)"))
-  ggplotly(p, tooltip = "text") %>%
-    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
-      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
-}
-
-count_plot <- function(dat, y) {
-  vs <- visit_summary(dat, y)
-  validate(need(nrow(vs) > 0, "No visit has enough participants to display."))
-  p <- ggplot(vs, aes(x = Years, y = n, text = paste0("Year ", Years, "<br>n = ", n))) +
-    geom_col(width = 0.35) + theme_bw() +
-    xlab("Years from baseline") + ylab("Participants with data")
-  ggplotly(p, tooltip = "text") %>%
-    layout(annotations = list(text = small_visit_note(dat, y), showarrow = FALSE,
-      x = 0, y = -0.18, xref = "paper", yref = "paper", xanchor = "left"))
+  at_bottom <- function(...) list(yref = "paper", y = 0, yanchor = "top",
+    showarrow = FALSE, font = list(size = 11, color = "#4d4d4d"), ...)
+  counts <- lapply(seq_len(nrow(vs)), function(i) at_bottom(xref = "x", x = vs$Years[i],
+    text = format(vs$n[i], big.mark = ","), yshift = -62,
+    hovertext = paste0("Year ", vs$Years[i], ": ", vs$n[i], " participants with data")))
+  row_label <- at_bottom(xref = "paper", x = 0, xanchor = "right", text = "<i>n</i>",
+    yshift = -62, xshift = -8)
+  note <- trimws(paste("n: participants with data at each visit.", small_visit_note(dat, y)))
+  g <- ggplotly(p, tooltip = "text")
+  layout(g, margin = list(b = 115), annotations = c(g$x$layout$annotations, counts,
+    list(row_label, at_bottom(xref = "paper", x = 0, xanchor = "left", text = note, yshift = -86))))
 }
 
 # Baseline summary of the selected sample, one row per participant.
 # Groups smaller than adni_min_n are pooled into "Other"; if the pool is still
 # too small it is hidden, and the Overall column is dropped so the hidden
 # group cannot be recovered by subtraction.
-baseline_table <- function(dat, criteria, by) {
+baseline_table <- function(dat, criteria, by, labels = adni_criteria) {
   a <- setdiff(criteria, c("", by))
   validate(need(length(a) > 0, "Select at least one inclusion/exclusion criterion to summarize."))
-  dat <- dat[!duplicated(dat$RID), ]
+  dat <- dat[!duplicated(dat$pid), ]
   if ("APOE4" %in% a) {
     dat$APOE4 <- factor(ifelse(dat$APOE4 %in% 1:2, "Positive",
       ifelse(dat$APOE4 %in% 0, "Negative", NA)))
@@ -433,7 +520,7 @@ baseline_table <- function(dat, criteria, by) {
   cols <- c(if (!hidden) list(Overall = rep(TRUE, nrow(dat))),
     setNames(lapply(groups, function(k) g == k), groups))
 
-  labs <- setNames(names(adni_criteria), adni_criteria)
+  labs <- setNames(names(labels), labels)
   rows <- list(data.frame(Variable = "Participants", Statistic = "N",
     as.list(vapply(cols, function(i) fmt_n(sum(i)), "")), check.names = FALSE))
   for (v in a) {
@@ -485,19 +572,7 @@ print_lmer_summary <- function(fit) {
   names(vc) <- c("Group", "Term 1", "Term 2", "Variance/covariance", "SD/correlation")
   vc[is.na(vc)] <- ""
   print(vc, row.names = FALSE)
-  cat("\nParticipants:", lme4::ngrps(fit)[["RID"]], " Observations:", nobs(fit), "\n")
-}
-
-print_gls_summary <- function(fit, C, n) {
-  cat("Fixed effects\n")
-  print(round(summary(fit)$tTable, 4))
-  cat("\nResidual SD by visit (years)\n")
-  w <- if (is.null(fit$modelStruct$varStruct)) c("1" = 1) else
-    coef(fit$modelStruct$varStruct, unconstrained = FALSE, allCoef = TRUE)
-  print(round(fit$sigma * w, 4))
-  cat("\nCorrelation between visits\n")
-  print(round(C, 3))
-  cat("\nParticipants:", n, " Observations:", nobs(fit), "\n")
+  cat("\nParticipants:", lme4::ngrps(fit)[[1]], " Observations:", nobs(fit), "\n")
 }
 
 # Correlation matrix input for the MMRM tab
@@ -514,25 +589,6 @@ check_cor_matrix <- function(M) {
     all(diag(M) == 1) && min(eigen(M, symmetric = TRUE, only.values = TRUE)$values) > 0
 }
 
-# Full K x K correlation matrix from a fitted gls correlation structure.
-# (corMatrix(..., covariate = 1:K) does not return the fitted matrix for corSymm.)
-full_cor <- function(cs, K) {
-  p <- coef(cs, unconstrained = FALSE)
-  if (inherits(cs, "corSymm")) {
-    M <- diag(K)
-    M[lower.tri(M)] <- p
-    M[upper.tri(M)] <- t(M)[upper.tri(M)]
-  } else if (inherits(cs, "corAR1") || (inherits(cs, "corARMA") && length(p) == 1)) {
-    M <- p^abs(outer(seq_len(K), seq_len(K), "-"))
-  } else if (inherits(cs, "corCompSymm")) {
-    M <- matrix(p, K, K)
-    diag(M) <- 1
-  } else {
-    stop("Unsupported correlation structure")
-  }
-  M
-}
-
 check_retention <- function(r) {
   all(is.finite(r)) && all(r > 0 & r <= 1) && all(diff(r) <= 0)
 }
@@ -545,7 +601,7 @@ baseline_html <- function(tbl) {
 }
 
 sample_n_ui <- function(dat, outcome, duration) {
-  p(strong("Selected sample: "), length(unique(dat$RID)),
+  p(strong("Selected sample: "), fmt_n(length(unique(dat$pid))),
     " participants with baseline and follow-up ", outcome, " data within ",
     duration, " years.")
 }

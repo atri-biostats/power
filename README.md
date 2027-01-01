@@ -11,7 +11,10 @@ This is the development home for the app. The previous repository, [atrihub/powe
 The app supports two ways to specify pilot parameters:
 
 - **Your pilot estimates:** enter assumptions directly for rate-of-change models or mixed models for repeated measures (MMRM).
-- **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria or a population preset.
+- **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria (including baseline diagnosis and CDR Global) or a population preset.
+- **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, filtering on amyloid PET (Centiloid), plasma p-tau217 (Lilly MSD or Roche Elecsys), Roche plasma Aβ42/Aβ40, GFAP and NfL, and other baseline characteristics across both studies, whether to include solanezumab participants, and whether to include follow-up after week 240 (later LEARN visits, and the A4 open-label extension when solanezumab participants are included).
+
+Pilot fitting and power calculation are separate. Rate-of-change pages fit a random intercept and slope model with lme4, because the Liu and Liang, Diggle and Edland methods need those variance components. Repeated-measures pages fit a marginal MMRM to post-baseline change with the [mmrm](https://openpharma.github.io/mmrm/latest-tag/) package (REML; heterogeneous compound symmetric `csh`, unstructured `us`, heterogeneous AR(1) `ar1h`, or heterogeneous Toeplitz `toeph`; Toeplitz is the A4/LEARN default, matching the A4 primary analysis, which approximated it in nlme with `corARMA(p = visits - 1)`), adjusting for the baseline score, and pass the residual covariance and model-based change at the last visit to `longpower::power.mmrm()`.
 
 Rate-of-change calculations include methods associated with Liu and Liang, Diggle and colleagues, and Edland. Repeated-measures calculations accommodate visit-specific variability and correlation assumptions.
 
@@ -19,7 +22,7 @@ The interface provides power and sample size curves, sample sizes for 80% and 90
 
 Calculations depend on the selected population, outcome, treatment effect, visit schedule, covariance assumptions, and retention assumptions. Sample size labels distinguish total enrollment from the sizes of the two groups. Examine sensitivity to these assumptions when choosing a design.
 
-The ADNI sample-size sensitivity band reflects uncertainty in estimated reference decline while holding other planning inputs fixed. It should not be interpreted as a comprehensive confidence interval for the required sample size.
+The sensitivity range on study-data power curves reflects uncertainty in estimated reference decline while holding other planning inputs fixed. It should not be interpreted as a comprehensive confidence interval for the required sample size.
 
 ## Run locally
 
@@ -40,11 +43,21 @@ renv::restore()
 shiny::runApp()
 ```
 
-Without a prepared ADNI pilot file, the manual calculators remain available and the ADNI pages display an unavailable-data message.
+Without a prepared pilot file, the manual calculators remain available and that study's pages display an unavailable-data message. ADNI and A4/LEARN are independent: either, both or neither may be present. A malformed file disables only its own pages and logs an administrator message.
 
 ### Dependency note
 
-Use the `longpower` version required by `DESCRIPTION` (currently at least 1.1.0). The existing lockfile records a local installation of that package; restoring on another computer may require installing the corresponding version separately. The package source is maintained at [mcdonohue/longpower](https://github.com/mcdonohue/longpower). An older package version may not provide the interfaces used by this app.
+The app needs `longpower` 1.1.0 or later, which is newer than the CRAN release. `renv.lock` records it from GitHub ([mcdonohue/longpower](https://github.com/mcdonohue/longpower), commit `ad7db87`), so `renv::restore()` installs the tested version. The app also needs `mmrm` (0.3.19 tested). `nlme` is used only by `validation/compare_gls_mmrm.R`.
+
+## Tests and validation
+
+```bash
+Rscript tests/testthat.R
+```
+
+Public tests use simulated data only. A4/LEARN tests use a synthetic fixture (`tests/testthat/helper-a4fixture.R`) unless `POWER_A4LEARN_DATA` points to a real pilot file. ADNI tests are skipped without `adni.rdata`. Assertions on study data are TRUE/FALSE only, so failures cannot print participant values.
+
+With an authorized `adni.rdata`, `Rscript validation/compare_gls_mmrm.R` compares the previous `nlme::gls()` pilot fits with the current mmrm fits across populations, outcomes, durations, covariance structures and covariates, and writes aggregate agreement and timing results to `output/` (gitignored).
 
 ## Prepare ADNI pilot data
 
@@ -58,7 +71,7 @@ ADNI data are optional and are not distributed with this repository. To enable t
    Rscript data-raw/build_adni.R
    ```
 
-The builder creates `adni.rdata` in the project directory and records its build date and source package version. Restart the app after building the file.
+The builder creates `adni.rdata` in the project directory and records its build date and source package version. Files built before baseline CDR Global (`CDGLOBAL.bl`) was added are refused; rebuild them. Restart the app after building the file.
 
 To use a file in another location, set its path before starting the app:
 
@@ -67,16 +80,24 @@ Sys.setenv(POWER_ADNI_DATA = "/path/to/adni.rdata")
 shiny::runApp()
 ```
 
-The prepared file contains participant-level data and is excluded from Git. Keep study data and credentials outside version control. Data access and use remain subject to the applicable study agreements; the software license does not grant access to study data.
+## Prepare A4/LEARN pilot data
 
-## Planned development
+A4/LEARN data are optional and not distributed here. With authorized [A4/LEARN data access](https://www.a4studydata.org/) and the `A4LEARN` R package installed:
 
-The following updates are planned and should not be assumed available in the current app:
+1. Build the pilot file:
 
-- **A4/LEARN pilot estimates** for preclinical trial design, enforcing CDR Global = 0 at baseline while retaining participants who subsequently progress.
-- Explicit choices for A4, LEARN, or combined pilot populations, and whether to include solanezumab-treated participants. Follow-up options will distinguish the original study phase from extension data where supported.
-- Migration of GLS-based marginal pilot fits to the **mmrm** package, with statistical regression checks and performance benchmarks. Random-coefficient methods will retain the variance-component estimation they require.
-- Improvements to presentation, model explanations, reproducibility, and study documentation links.
+   ```bash
+   Rscript data-raw/build_a4learn.R
+   ```
+
+   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Outcomes are PACC, CDR-SB (`CDRSB` in A4, `CDSOB` in LEARN), MMSE and CFI (`CFITOTAL`). ADQS flags a baseline row (`QSBLFL`) only for some outcomes; otherwise the baseline is the latest result on or before time zero, which for CFI is screening visit 001. The builder stops if a configured outcome ends up without follow-up. Baseline plasma biomarkers are the latest numeric result on or before time zero: p-tau217 from `biomarker_pTau217` (Lilly MSD) and the Roche Elecsys panel (`TPP217`), plus Roche Elecsys GFAP, NfL and Aβ42/Aβ40 (`AMYLB42` over `AMYLB40` from the same sample, both converted to pg/mL). Aggregate eligibility and biomarker coverage counts go to `output/a4learn_build_report.txt`. The file has schema 3; rebuild older files.
+
+2. Optionally, `Rscript data-raw/build_a4learn.R --codebook` writes aggregate coded values and counts (cells under 10 suppressed) to `output/a4learn_codebook.txt`.
+
+## Change log
+
+- **2.1.0 (in development):** A4/LEARN preclinical pages; ADNI and A4/LEARN MMRM pilot fits moved from `nlme::gls()` to `mmrm`; independent, validated loading of each study's pilot file; pilot uncertainty relabelled as a sensitivity range; small counts suppressed in sample banners and code comments; heterogeneous Toeplitz covariance option; A4/LEARN plasma biomarker filters (p-tau217, Aβ42/Aβ40, GFAP, NfL; schema 3); app modules, tests and CI tracked in Git.
+- **2.0.0:** ADNIMERGE2 data, longpower 1.1.0, bslib interface, ATRI branding.
 
 ## Documentation and references
 
@@ -88,7 +109,11 @@ The following updates are planned and should not be assumed available in the cur
 - [A4LEARN documentation](https://atri-biostats.github.io/A4LEARN/)
 - [A4 primary-results analysis example, including spline models](https://atri-biostats.github.io/A4LEARN/articles/A4-Primary-Results.html)
 - [A4/LEARN data access](https://www.a4studydata.org/)
+- [A4LEARN dataset reference](https://atri-biostats.github.io/A4LEARN/reference/index.html)
+- [Alternative A4/LEARN data access via Synapse](https://www.synapse.org/a4_learn_datasharing/)
 - [mmrm documentation](https://openpharma.github.io/mmrm/latest-tag/)
+- [mmrm covariance structures](https://openpharma.github.io/mmrm/latest-tag/articles/covariance.html)
+- [longpower source and issues](https://github.com/mcdonohue/longpower)
 
 ### Citation
 

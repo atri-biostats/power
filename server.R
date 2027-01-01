@@ -7,4 +7,8 @@ function(input, output, session) {
     adni_slope_server("adni_slope")
     adni_mmrm_server("adni_mmrm")
   }
+  if (a4_available) {
+    a4_slope_server("a4_slope")
+    a4_mmrm_server("a4_mmrm")
+  }
 }
