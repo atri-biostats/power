@@ -14,7 +14,7 @@ Add an A4/LEARN preclinical pilot-data section parallel to ADNI, move marginal r
 - Commit `ba77fc9`: phase from the visit dictionary, LEARN later follow-up without solanezumab, heterogeneous Toeplitz option, real-data build and tests.
 - Commit `0a00d99`: plasma p-tau217 filters across A4 and LEARN and an A4 plot fix.
 - Commit `041cef8`: Roche plasma Aβ42/Aβ40, GFAP and NfL filters; the `biomarker_pTau217` assay labelled Lilly MSD (pilot file schema 3).
-- Follow-up commit: on all four study pages, participant counts by visit now print along the bottom of the observed-mean plot, replacing the separate bar chart (`count_plot()` removed).
+- Follow-up commit: on all four study pages, participant counts by visit print in the bottom margin of the observed-mean plot, below the axis title (risk-table style), replacing the separate bar chart (`count_plot()` removed).
 - Deployment record: `rsconnect/shinyapps.io/atrihub/power.dcf` has account `atrihub`, app ID 2791729, URL https://atrihub.shinyapps.io/power/. It is gitignored and left unchanged. Hosted build outcome not inspected.
 
 ## Changed and new files
