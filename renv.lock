@@ -1847,7 +1847,7 @@
     "longpower": {
       "Package": "longpower",
       "Version": "1.1.0",
-      "Source": "Local",
+      "Source": "GitHub",
       "Type": "Package",
       "Title": "Sample Size Calculations for Longitudinal Data",
       "Authors@R": "c( person(c(\"Michael\", \"C.\"), \"Donohue\", email = \"mdonohue@usc.edu\", role = c(\"aut\", \"cre\")), person(c(\"Steve\", \"D.\"), \"Edland\", email = \"sedland@health.ucsd.edu\", role = \"ctb\"), person(\"Nan\", \"Hu\", email = \"hu.nan@gene.com\", role = \"ctb\"), person(\"Mark\", \"Colley\", role = \"ctb\"))",
@@ -1878,8 +1878,12 @@
       "Collate": "'longpower-package.R' 'normal_power.R' 'effective_sd.R' 'spline_clda.R' 'simulation.R' 'mmrm.R' 'cprm.power.R' 'diggle.linear.power.R' 'edland.linear.power.R' 'liu.liang.linear.power.R' 'hu.mackey.thomas.linear.power.R' 'lmmpower.R' 'power_mmrm.R' 'print.power.longtest.R'",
       "Encoding": "UTF-8",
       "Config/roxygen2/version": "8.1.2",
-      "RemoteType": "local",
-      "RemoteUrl": "/Users/mdonohue/git/longpower",
+      "RemoteType": "github",
+      "RemoteHost": "api.github.com",
+      "RemoteRepo": "longpower",
+      "RemoteUsername": "mcdonohue",
+      "RemoteRef": "HEAD",
+      "RemoteSha": "ad7db87436c54cc211ea1bfa906465e67377931d",
       "NeedsCompilation": "no",
       "Author": "Michael C. Donohue [aut, cre], Steve D. Edland [ctb], Nan Hu [ctb], Mark Colley [ctb]",
       "Maintainer": "Michael C. Donohue <mdonohue@usc.edu>"
