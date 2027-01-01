@@ -39,7 +39,7 @@ load_pilot <- function(path, objects, required_cols, label) {
 local({
   x <- load_pilot(Sys.getenv("POWER_ADNI_DATA", "adni.rdata"),
     c("adni", "adniDate", "adniSource"),
-    c("RID", "PARAM", "M", "Years.bl", "AVAL", "DX.bl", "AMYSTAT.bl"), "ADNI")
+    c("RID", "PARAM", "M", "Years.bl", "AVAL", "DX.bl", "AMYSTAT.bl", "CDGLOBAL.bl"), "ADNI")
   adni_available <<- x$ok
   adni <<- if (x$ok) x$adni
   adniDate <<- if (x$ok) x$adniDate else NA
@@ -311,6 +311,7 @@ adni_criteria <- c(
   "Age" = "AGE",
   "APOE4" = "APOE4",
   "Diagnosis" = "DX.bl",
+  "CDR Global" = "CDGLOBAL.bl",
   "Amyloid status" = "AMYSTAT.bl",
   "Amyloid PET (Centiloid)" = "CL.bl",
   "Plasma %p-tau217" = "PTAU217.bl",
@@ -349,15 +350,17 @@ if (adni_available) local({
 
 adni_dx_levels <- if (adni_available) levels(adni$DX.bl)
 adni_amy_levels <- if (adni_available) levels(adni$AMYSTAT.bl)
+adni_cdr_levels <- if (adni_available) levels(adni$CDGLOBAL.bl)
 
 # Population presets: rough approximations of recent trial criteria, using
 # the measures available here. Criteria not listed are reset to the full range.
 adni_presets <- list(
   "All participants" = list(),
-  "Preclinical AD (A4-like): CN, elevated amyloid, age 65-85, MMSE 25-30" =
-    list(dx = "CN", amy = "Elevated", AGE = c(65, 85), MMSE.bl = c(25, 30)),
-  "Early AD (Clarity AD-like): MCI or dementia, elevated amyloid, age 50-90, MMSE 22-30" =
-    list(dx = c("MCI", "DEM"), amy = "Elevated", AGE = c(50, 90), MMSE.bl = c(22, 30)),
+  "Preclinical AD (A4-like): CN, CDR Global 0, elevated amyloid, age 65-85, MMSE 25-30" =
+    list(dx = "CN", cdr = "0", amy = "Elevated", AGE = c(65, 85), MMSE.bl = c(25, 30)),
+  "Early AD (Clarity AD-like): MCI or dementia, CDR Global 0.5 or more, elevated amyloid, age 50-90, MMSE 22-30" =
+    list(dx = c("MCI", "DEM"), cdr = c("0.5", "1 or more"), amy = "Elevated", AGE = c(50, 90),
+      MMSE.bl = c(22, 30)),
   "MCI with elevated amyloid" = list(dx = "MCI", amy = "Elevated")
 )
 
@@ -372,7 +375,7 @@ in_range <- function(x, rng, full) {
 }
 
 # Apply inclusion/exclusion criteria. `crit` has elements criteria (selected
-# column names), duration (years), dx, amy, apoe, and one slider range per
+# column names), duration (years), dx, cdr, amy, apoe, and one slider range per
 # numeric criterion, named by column.
 adni_filter <- function(data, crit) {
   sel <- crit$criteria
@@ -384,6 +387,9 @@ adni_filter <- function(data, crit) {
   }
   if ("DX.bl" %in% sel && !setequal(crit$dx, adni_dx_levels)) {
     keep <- keep & data$DX.bl %in% crit$dx
+  }
+  if ("CDGLOBAL.bl" %in% sel && !setequal(crit$cdr, adni_cdr_levels)) {
+    keep <- keep & data$CDGLOBAL.bl %in% crit$cdr
   }
   if ("AMYSTAT.bl" %in% sel && !setequal(crit$amy, adni_amy_levels)) {
     keep <- keep & data$AMYSTAT.bl %in% crit$amy

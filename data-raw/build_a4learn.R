@@ -66,9 +66,11 @@ visitgroup_phase <- c(
   "Screening" = NA,
   "Unscheduled" = NA
 )
-# App outcome -> candidate ADQS QSTESTCD values, first present wins. Outcomes
-# with no code present are skipped with a note in the report.
-outcome_codes <- list(PACC = "PACC", CDRSB = "CDRSB", MMSE = c("MMSCORE", "MMSE"),
+# App outcome -> ADQS QSTESTCD values. Every listed code that is present is
+# used, because the studies can code the same measure differently (CDR-SB is
+# CDRSB in A4 and CDSOB in LEARN). Outcomes with no code present are skipped
+# with a note in the report.
+outcome_codes <- list(PACC = "PACC", CDRSB = c("CDRSB", "CDSOB"), MMSE = c("MMSCORE", "MMSE"),
   CFI = "CFITOTAL")
 
 subj <- g("SUBJINFO")
@@ -231,15 +233,16 @@ marker_counts <- ppl %>% group_by(cohort) %>%
 
 # Outcomes ----
 codes_seen <- unique(chr(adqs$QSTESTCD))
-present <- unlist(lapply(outcome_codes, function(cand) cand[cand %in% codes_seen][1]))
-present <- present[!is.na(present)]
+present <- lapply(outcome_codes, function(cand) cand[cand %in% codes_seen])
+present <- present[lengths(present) > 0]
+code_outcome <- setNames(rep(names(present), lengths(present)), unlist(present))
 skipped <- setdiff(names(outcome_codes), names(present))
 check(length(present) > 0, "ADQS: none of the configured outcome codes were found.")
 qs <- adqs %>%
   transmute(id = chr(BID), code = chr(QSTESTCD), visit = chr(AVISIT), visit_num = num(AVISIT),
     weeks = num(ADURW), value = num(QSSTRESN), is_bl = chr(QSBLFL) %in% "Y",
     anl = chr(ANL01FL) %in% "Y") %>%
-  filter(code %in% present, id %in% ppl$id, nzchar(visit), !is.na(visit)) %>%
+  filter(code %in% names(code_outcome), id %in% ppl$id, nzchar(visit), !is.na(visit)) %>%
   left_join(select(ppl, id, cohort), by = "id") %>%
   left_join(visit_phase, by = c("cohort", "visit_num"))
 # Codes absent from the dictionary (e.g. LEARN analysis visits between its
@@ -251,13 +254,27 @@ rule_codes <- sort(unique(paste(qs$cohort[by_rule], qs$visit[by_rule])))
 qs$phase[by_rule] <- ifelse(qs$visit_num[by_rule] >= 6 & qs$visit_num[by_rule] <= 66, "original",
   ifelse(qs$visit_num[by_rule] >= 67 & qs$visit_num[by_rule] < 700, "extension", NA))
 qs <- qs %>%
-  mutate(outcome = names(present)[match(code, present)],
+  mutate(outcome = unname(code_outcome[code]),
     phase = ifelse(is_bl, "original", phase)) %>%
-  filter(!is.na(phase), !is.na(value), !is.na(weeks)) %>%
+  filter(!is.na(value), !is.na(weeks)) %>%
   select(-visit_num)
 
-# Outcome-specific baseline: the row flagged QSBLFL == "Y" (PACC and CFI use
-# different baseline visits in the primary analysis).
+# Outcome-specific baseline: the row flagged QSBLFL == "Y" where the outcome
+# has flags (PACC, MMSE). ADQS sets no flag for some outcomes (CDR-SB, CFI);
+# for those the baseline is the latest result on or before time zero
+# (ADURW <= 0), the rule used for baseline CDR Global. For CFI this is the
+# screening visit (001), as in the primary analysis.
+flagged <- unique(qs$outcome[qs$is_bl])
+bl_rule <- setdiff(names(present), flagged)
+qs <- qs %>%
+  group_by(id, outcome) %>%
+  mutate(is_bl = if (outcome[1] %in% flagged) is_bl else {
+    k <- which(weeks <= 0)
+    seq_along(weeks) %in% (if (length(k)) k[which.max(weeks[k])] else integer())
+  }) %>%
+  ungroup() %>%
+  mutate(phase = ifelse(is_bl, "original", phase)) %>%
+  filter(!is.na(phase))  # screening and unscheduled rows go unless they are baseline
 bl <- qs %>% filter(is_bl)
 check(!anyDuplicated(bl[, c("id", "outcome")]), "ADQS: more than one baseline row per participant and outcome.")
 qs <- qs %>%
@@ -294,6 +311,9 @@ a4learn <- qs %>%
   as.data.frame()
 
 check(nrow(a4learn) > 0, "The assembled data set is empty.")
+lost <- setdiff(names(present), unique(as.character(a4learn$outcome[!a4learn$is_bl])))
+check(!length(lost), paste0("Outcomes with no follow-up rows after assembly: ",
+  paste(lost, collapse = ", "), ". Check their baseline and visit rules."))
 check(all(a4learn$cdr_global_bl == 0), "Internal: baseline CDR-G rule not enforced.")
 check(all(a4learn$years[!a4learn$is_bl] > 0), "Internal: post-baseline rows with non-positive time.")
 check(all(a4learn$arm[a4learn$cohort == "LEARN"] == "LEARN"), "Internal: LEARN arm mislabelled.")
@@ -306,8 +326,11 @@ a4learnSchema <- "3"
 a4learnRules <- c(
   "Participants: enrolled A4 modified ITT (MITTFL = 1) and all enrolled LEARN; screen failures excluded.",
   "Eligibility: baseline global CDR (cdr$CDGLOBAL, latest on or before time zero) equal to 0. Later progression is kept.",
-  paste0("Outcomes: ADQS QSSTRESN (raw score), QSTESTCD ", paste(names(present), present, sep = " = ", collapse = ", "),
-    "; baseline is the outcome's QSBLFL = Y row (PACC AVISIT 006, CFI 001 in the primary analysis)."),
+  paste0("Outcomes: ADQS QSSTRESN (raw score), QSTESTCD ", paste(names(present),
+    vapply(present, paste, "", collapse = " or "), sep = " = ", collapse = ", "),
+    "; baseline is the outcome's QSBLFL = Y row where ADQS flags one (",
+    paste(flagged, collapse = ", "), "), otherwise the latest result with ADURW <= 0 (",
+    if (length(bl_rule)) paste(bl_rule, collapse = ", ") else "none", ")."),
   "Phase: visits_datadic VISITGROUP by SUBSTUDY and AVISIT. Original = A4 visit <= 66 or its LEARN equivalent; extension = later visits. Screening and unscheduled visits dropped except baseline rows. AVISIT codes not in the dictionary: 6-66 original, 67-699 extension, others dropped.",
   "Time: ADURW weeks from the outcome's baseline, years = weeks * 7 / 365.25; nominal time is the median per cohort, outcome and visit.",
   "Duplicates: one record per participant, outcome and visit (analysis flag, then earliest).",

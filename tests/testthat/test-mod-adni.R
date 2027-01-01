@@ -3,7 +3,7 @@ skip_if_not(adni_available, "adni.rdata not available")
 
 full_crit <- function() c(setNames(adni_ranges, paste0("crit-", names(adni_ranges))),
   list(`crit-criteria` = unname(adni_criteria), `crit-dx` = adni_dx_levels,
-    `crit-amy` = adni_amy_levels, `crit-APOE4` = c("Positive", "Negative"),
+    `crit-cdr` = adni_cdr_levels, `crit-amy` = adni_amy_levels, `crit-APOE4` = c("Positive", "Negative"),
     `crit-duration` = 1.5, `crit-preset` = names(adni_presets)[1]))
 
 small_count <- function(tb) any(grepl("^[0-9] \\(", unlist(tb[, -(1:2)])))
@@ -53,6 +53,10 @@ test_that("ADNI presets and filters restrict the sample", {
     d <- pilot()
     expect_true(all(d$DX.bl == "MCI" & d$AMYSTAT.bl == "Elevated"))
     expect_true(length(unique(d$RID)) < n_all)
+    session$setInputs(`crit-dx` = adni_dx_levels, `crit-cdr` = "0")
+    settle(session)
+    expect_true(all(pilot()$CDGLOBAL.bl == "0"))
+    session$setInputs(`crit-cdr` = adni_cdr_levels)
     session$setInputs(`crit-CL.bl` = c(20, adni_ranges$CL.bl[2]))
     settle(session)
     expect_true(all(!is.na(pilot()$CL.bl) & pilot()$CL.bl >= 20))

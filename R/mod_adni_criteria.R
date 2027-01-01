@@ -19,6 +19,8 @@ adni_criteria_ui <- function(id) {
       accordion_panel("Clinical",
         checkboxGroupInput(ns("dx"), "Baseline diagnosis", choices = adni_dx_levels,
           selected = adni_dx_levels, inline = TRUE),
+        checkboxGroupInput(ns("cdr"), "Baseline CDR Global", choices = adni_cdr_levels,
+          selected = adni_cdr_levels, inline = TRUE),
         sl("MMSE.bl", "MMSE", 1),
         sl("CDRSB.bl", "CDR-SB", 0.5),
         sl("LDELTOTAL.bl", "Logical Memory (delayed)", 1)),
@@ -42,7 +44,8 @@ adni_criteria_ui <- function(id) {
 # filtered long data; criteria changes are debounced before refitting.
 adni_criteria_server <- function(id) moduleServer(id, function(input, output, session) {
   cols <- names(adni_ranges)
-  controls <- c(setNames(cols, cols), APOE4 = "APOE4", DX.bl = "dx", AMYSTAT.bl = "amy")
+  controls <- c(setNames(cols, cols), APOE4 = "APOE4", DX.bl = "dx", CDGLOBAL.bl = "cdr",
+    AMYSTAT.bl = "amy")
   observe({
     sel <- input$criteria
     for (nm in names(controls)) shinyjs::toggleState(controls[[nm]], condition = nm %in% sel)
@@ -56,16 +59,17 @@ adni_criteria_server <- function(id) moduleServer(id, function(input, output, se
       updateSliderInput(session, col, value = c(max(v[1], full[1]), min(v[2], full[2])))
     }
     updateCheckboxGroupInput(session, "dx", selected = ps$dx %||% adni_dx_levels)
+    updateCheckboxGroupInput(session, "cdr", selected = ps$cdr %||% adni_cdr_levels)
     updateCheckboxGroupInput(session, "amy", selected = ps$amy %||% adni_amy_levels)
     updateCheckboxGroupInput(session, "APOE4", selected = c("Positive", "Negative"))
     used <- c(intersect(names(ps), cols), if (!is.null(ps$dx)) "DX.bl",
-      if (!is.null(ps$amy)) "AMYSTAT.bl")
+      if (!is.null(ps$cdr)) "CDGLOBAL.bl", if (!is.null(ps$amy)) "AMYSTAT.bl")
     updateSelectizeInput(session, "criteria", selected = union(input$criteria, used))
   })
 
   crit_now <- reactive({
     c(lapply(setNames(cols, cols), function(nm) input[[nm]]),
-      list(criteria = input$criteria, dx = input$dx, amy = input$amy,
+      list(criteria = input$criteria, dx = input$dx, cdr = input$cdr, amy = input$amy,
         apoe = input$APOE4, duration = input$duration))
   })
   crit <- debounce(crit_now, adni_debounce_ms)
@@ -77,6 +81,7 @@ adni_criteria_server <- function(id) moduleServer(id, function(input, output, se
     validate(
       need(!("APOE4" %in% sel) || length(cr$apoe) > 0, "Select at least one APOE4 status."),
       need(!("DX.bl" %in% sel) || length(cr$dx) > 0, "Select at least one baseline diagnosis."),
+      need(!("CDGLOBAL.bl" %in% sel) || length(cr$cdr) > 0, "Select at least one CDR Global level."),
       need(!("AMYSTAT.bl" %in% sel) || length(cr$amy) > 0, "Select at least one amyloid status."))
     adni_filter(adni, cr)
   })

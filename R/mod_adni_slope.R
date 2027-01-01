@@ -1,6 +1,7 @@
 # ADNI pilot estimates: linear mixed model of rate of change ----
 
-summaryby_choices <- c("Diagnosis" = "DX.bl", "Amyloid status" = "AMYSTAT.bl",
+summaryby_choices <- c("Diagnosis" = "DX.bl", "CDR Global" = "CDGLOBAL.bl",
+  "Amyloid status" = "AMYSTAT.bl",
   "Gender" = "PTGENDER", "Ethnicity" = "PTETHCAT", "Race" = "PTRACCAT")
 
 outcome_label <- function(x) names(adni_outcomes)[adni_outcomes == x]

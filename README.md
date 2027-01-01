@@ -11,7 +11,7 @@ This is the development home for the app. The previous repository, [atrihub/powe
 The app supports two ways to specify pilot parameters:
 
 - **Your pilot estimates:** enter assumptions directly for rate-of-change models or mixed models for repeated measures (MMRM).
-- **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria or a population preset.
+- **ADNI pilot estimates:** estimate pilot parameters from a selected Alzheimer's Disease Neuroimaging Initiative (ADNI) population using eligibility criteria (including baseline diagnosis and CDR Global) or a population preset.
 - **A4/LEARN: preclinical trial design:** estimate pilot parameters from A4 and LEARN participants with CDR Global = 0 at baseline (later progression is kept), choosing A4, LEARN or both, filtering on amyloid PET (Centiloid), plasma p-tau217 (Lilly MSD or Roche Elecsys), Roche plasma Aβ42/Aβ40, GFAP and NfL, and other baseline characteristics across both studies, whether to include solanezumab participants, and whether to include follow-up after week 240 (later LEARN visits, and the A4 open-label extension when solanezumab participants are included).
 
 Pilot fitting and power calculation are separate. Rate-of-change pages fit a random intercept and slope model with lme4, because the Liu and Liang, Diggle and Edland methods need those variance components. Repeated-measures pages fit a marginal MMRM to post-baseline change with the [mmrm](https://openpharma.github.io/mmrm/latest-tag/) package (REML; heterogeneous compound symmetric `csh`, unstructured `us`, heterogeneous AR(1) `ar1h`, or heterogeneous Toeplitz `toeph`; Toeplitz is the A4/LEARN default, matching the A4 primary analysis, which approximated it in nlme with `corARMA(p = visits - 1)`), adjusting for the baseline score, and pass the residual covariance and model-based change at the last visit to `longpower::power.mmrm()`.
@@ -71,7 +71,7 @@ ADNI data are optional and are not distributed with this repository. To enable t
    Rscript data-raw/build_adni.R
    ```
 
-The builder creates `adni.rdata` in the project directory and records its build date and source package version. Restart the app after building the file.
+The builder creates `adni.rdata` in the project directory and records its build date and source package version. Files built before baseline CDR Global (`CDGLOBAL.bl`) was added are refused; rebuild them. Restart the app after building the file.
 
 To use a file in another location, set its path before starting the app:
 
@@ -90,7 +90,7 @@ A4/LEARN data are optional and not distributed here. With authorized [A4/LEARN d
    Rscript data-raw/build_a4learn.R
    ```
 
-   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Baseline plasma biomarkers are the latest numeric result on or before time zero: p-tau217 from `biomarker_pTau217` (Lilly MSD) and the Roche Elecsys panel (`TPP217`), plus Roche Elecsys GFAP, NfL and Aβ42/Aβ40 (`AMYLB42` over `AMYLB40` from the same sample, both converted to pg/mL). Aggregate eligibility and biomarker coverage counts go to `output/a4learn_build_report.txt`. The file has schema 3; rebuild older files.
+   Study phase comes from the package's visit dictionary (`visits_datadic`): A4 visits up to 66 (week 240), or their LEARN equivalents, are the original phase, and later visits are extension follow-up. The builder stops rather than guessing if it meets an unmapped visit group. Outcomes are PACC, CDR-SB (`CDRSB` in A4, `CDSOB` in LEARN), MMSE and CFI (`CFITOTAL`). ADQS flags a baseline row (`QSBLFL`) only for some outcomes; otherwise the baseline is the latest result on or before time zero, which for CFI is screening visit 001. The builder stops if a configured outcome ends up without follow-up. Baseline plasma biomarkers are the latest numeric result on or before time zero: p-tau217 from `biomarker_pTau217` (Lilly MSD) and the Roche Elecsys panel (`TPP217`), plus Roche Elecsys GFAP, NfL and Aβ42/Aβ40 (`AMYLB42` over `AMYLB40` from the same sample, both converted to pg/mL). Aggregate eligibility and biomarker coverage counts go to `output/a4learn_build_report.txt`. The file has schema 3; rebuild older files.
 
 2. Optionally, `Rscript data-raw/build_a4learn.R --codebook` writes aggregate coded values and counts (cells under 10 suppressed) to `output/a4learn_codebook.txt`.
 
