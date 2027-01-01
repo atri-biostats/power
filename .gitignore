@@ -5,3 +5,10 @@
 ADNIMERGE.rdata
 deployApp.R
 adni.rdata
+README.html
+packrat/
+rsconnect/
+a4learn.rdata
+a4learn.rds
+output/
+.DS_Store
